@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FarmGrid Control Center</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23166534'/%3E%3Cpath d='M8 8h6v6H8zM18 8h6v6h-6zM8 18h6v6H8zM18 18h6v6h-6z' fill='%23bbf7d0'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f4f5f1; --panel:#ffffff; --panel-2:#f8f9f6; --ink:#17201a; --muted:#5d6b61; --faint:#8b968e;
+  --line:#e2e6df; --line-2:#cfd6cc; --accent:#166534; --accent-ink:#ffffff; --accent-soft:#dcfce7;
+  --ok:#15803d; --ok-soft:#dcfce7; --bad:#b91c1c; --bad-soft:#fee2e2; --warn:#a16207; --warn-soft:#fef3c7;
+  --uw:#2563eb; --ue:#c2410c; --ew:#0f766e; --strong:#7c3aed; --follower:#0891b2;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --radius:10px; --shadow:0 1px 2px rgba(20,30,20,.05),0 1px 1px rgba(20,30,20,.03);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1411; --panel:#161d18; --panel-2:#1b231d; --ink:#e7ede8; --muted:#a3b0a7; --faint:#75827a;
+  --line:#26302a; --line-2:#334037; --accent:#4ade80; --accent-ink:#06210f; --accent-soft:#163322;
+  --ok:#4ade80; --ok-soft:#14321f; --bad:#f87171; --bad-soft:#3a1717; --warn:#fbbf24; --warn-soft:#3a2d0c;
+  --uw:#60a5fa; --ue:#fb923c; --ew:#2dd4bf; --strong:#a78bfa; --follower:#22d3ee; --shadow:none;
+}}
+:root[data-theme="dark"]{
+  --bg:#0f1411; --panel:#161d18; --panel-2:#1b231d; --ink:#e7ede8; --muted:#a3b0a7; --faint:#75827a;
+  --line:#26302a; --line-2:#334037; --accent:#4ade80; --accent-ink:#06210f; --accent-soft:#163322;
+  --ok:#4ade80; --ok-soft:#14321f; --bad:#f87171; --bad-soft:#3a1717; --warn:#fbbf24; --warn-soft:#3a2d0c;
+  --uw:#60a5fa; --ue:#fb923c; --ew:#2dd4bf; --strong:#a78bfa; --follower:#22d3ee; --shadow:none;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans)}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--accent)}
+header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:14px;padding:10px 20px;max-width:1440px;margin:0 auto;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:15px;letter-spacing:-.01em}
+.brand .logo{width:26px;height:26px;border-radius:7px;background:var(--accent);display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:6px}
+.brand .logo i{background:var(--accent-soft);border-radius:1px}
+.brand small{color:var(--muted);font-weight:500}
+.status{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line);font-size:12.5px;color:var(--muted);white-space:nowrap}
+.pill b{color:var(--ink);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint);display:inline-block;flex:none}
+.dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)} .dot.warn{background:var(--warn)}
+nav{display:flex;gap:2px;padding:0 14px;max-width:1440px;margin:0 auto;overflow-x:auto}
+nav button{background:none;border:0;padding:10px 12px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;font-weight:500}
+nav button:hover{color:var(--ink)}
+nav button.on{color:var(--ink);border-bottom-color:var(--accent)}
+main{max-width:1440px;margin:0 auto;padding:18px 20px 60px}
+.tab{display:none} .tab.on{display:block}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))} .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))} .g6{grid-template-columns:repeat(6,minmax(0,1fr))}
+.span2{grid-column:span 2}
+@media (max-width:1100px){.g6{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:820px){.g2,.g3,.g4{grid-template-columns:minmax(0,1fr)}.g6{grid-template-columns:repeat(2,minmax(0,1fr))}.span2{grid-column:auto}main{padding:14px 16px 50px}.bar{padding:10px 16px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px;min-width:0}
+.card h3{margin:0 0 2px;font-size:13.5px;font-weight:650;letter-spacing:-.005em}
+.card .sub{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+.card-h{display:flex;align-items:flex-start;gap:10px;justify-content:space-between;margin-bottom:10px}
+.card-h .sub{margin:0}
+.section-title{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);font-weight:600;margin:22px 0 10px}
+.section-title:first-child{margin-top:0}
+.kpi{padding:12px 14px}
+.kpi .k{font-size:12px;color:var(--muted)}
+.kpi .v{font-size:24px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:2px}
+.kpi .v small{font-size:13px;font-weight:500;color:var(--muted);margin-left:2px}
+.kpi .n{font-size:12px;color:var(--faint);margin-top:2px;min-height:17px}
+.region-card{border-top:3px solid var(--rc)}
+.region-name{display:flex;align-items:center;gap:8px;font-weight:650}
+.region-name .sw{width:10px;height:10px;border-radius:3px;background:var(--rc)}
+.nodes{display:grid;gap:6px;margin:10px 0}
+.node{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);font-size:13px}
+.node.dead{border-color:color-mix(in srgb,var(--bad) 45%,var(--line));background:var(--bad-soft)}
+.node .nid{font-weight:650;font-variant-numeric:tabular-nums}
+.node .meta{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .nums{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;font-size:12.5px}
+.stats div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed var(--line);padding:3px 0}
+.stats span{color:var(--muted)} .stats b{font-variant-numeric:tabular-nums;font-weight:600}
+.chart{width:100%;height:200px;display:block}
+.chart text{fill:var(--faint);font-size:10.5px;font-family:var(--sans)}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:12px;height:3px;border-radius:2px;display:inline-block}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;border:1px solid var(--line-2);background:var(--panel);cursor:pointer;font-weight:550;font-size:13px;white-space:nowrap}
+.btn:hover{background:var(--panel-2)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,var(--line-2))}
+.btn.small{padding:3px 9px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+input[type=text],input[type=number],select,textarea{background:var(--panel);border:1px solid var(--line-2);border-radius:8px;padding:6px 9px;min-width:0}
+input[type=number]{width:90px}
+textarea{width:100%;font-family:var(--mono);font-size:13px;resize:vertical}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:12px;background:var(--panel-2);position:sticky;top:0}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:8px}
+.tablewrap table th:first-child,.tablewrap table td:first-child{padding-left:10px}
+.mono{font-family:var(--mono);font-size:12px}
+.tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--panel-2);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.tag.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.tag.bad{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+.tag.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.tag.r{background:color-mix(in srgb,var(--rc) 14%,transparent);color:var(--rc);border-color:transparent}
+.split{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line);min-width:90px}
+.split i{display:block;height:100%}
+.result{margin-top:10px;padding:9px 11px;border-radius:8px;font-size:12.5px;background:var(--panel-2);border:1px solid var(--line)}
+.result.ok{border-color:color-mix(in srgb,var(--ok) 35%,var(--line))}
+.result.bad{border-color:color-mix(in srgb,var(--bad) 40%,var(--line));background:var(--bad-soft)}
+.muted{color:var(--muted)} .faint{color:var(--faint)}
+.log{max-height:300px;overflow:auto;font-size:12.5px}
+.log div{display:grid;grid-template-columns:64px 84px 1fr;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);align-items:start}
+.log .tag{justify-self:start}
+.log time{color:var(--faint);font-variant-numeric:tabular-nums}
+.plots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.plot{border:1px solid var(--line);border-radius:8px;padding:9px;background:var(--panel-2);font-size:12.5px;display:flex;flex-direction:column;gap:6px}
+.plot .crop{font-weight:600}
+.progress{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.progress i{display:block;height:100%;background:var(--accent);transition:width .3s}
+pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:12px}
+.empty{color:var(--faint);font-size:12.5px;padding:14px 0;text-align:center}
+.note{font-size:12.5px;color:var(--muted);background:var(--panel-2);border:1px dashed var(--line-2);border-radius:8px;padding:9px 11px}
+.toast{position:fixed;right:18px;bottom:18px;z-index:20;display:flex;flex-direction:column;gap:8px;max-width:380px}
+.toast div{background:var(--ink);color:var(--bg);padding:9px 13px;border-radius:9px;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.toast div.bad{background:var(--bad);color:#fff}
+.switch{display:inline-flex;border:1px solid var(--line-2);border-radius:8px;overflow:hidden}
+.switch button{border:0;background:var(--panel);padding:5px 11px;cursor:pointer;font-size:12.5px;color:var(--muted)}
+.switch button.on{background:var(--accent);color:var(--accent-ink)}
+.thumb{max-width:100%;border:1px solid var(--line);border-radius:8px;background:#fff}
+.files{display:flex;flex-direction:column;gap:2px;max-height:520px;overflow:auto}
+.files button{display:flex;justify-content:space-between;gap:8px;text-align:left;background:none;border:0;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:12.5px}
+.files button:hover,.files button.on{background:var(--panel-2)}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand"><div class="logo"><i></i><i></i><i></i><i></i></div>FarmGrid <small>Control Center</small></div>
+    <div class="status">
+      <span class="pill" id="p-db"><span class="dot"></span><b>connecting…</b></span>
+      <span class="pill" id="p-nodes"><span class="dot"></span>nodes <b>–</b></span>
+      <span class="pill" id="p-survival">survival <b>–</b></span>
+      <span class="pill" id="p-load"><span class="dot"></span>players <b>idle</b></span>
+      <button class="btn small" id="theme" title="Toggle theme">Theme</button>
+    </div>
+  </div>
+  <nav id="nav">
+    <button data-tab="overview" class="on">Overview</button>
+    <button data-tab="cluster">Cluster &amp; data</button>
+    <button data-tab="play">Play</button>
+    <button data-tab="experiments">Experiments</button>
+    <button data-tab="sql">SQL console</button>
+    <button data-tab="admin">Admin</button>
+    <button data-tab="results">Results</button>
+  </nav>
+</header>
+
+<main>
+<!-- ============================== OVERVIEW -->
+<section class="tab on" id="tab-overview">
+  <div class="grid g6" id="kpis"></div>
+
+  <div class="section-title">Regions</div>
+  <div class="grid g3" id="regions"></div>
+
+  <div class="section-title">Players (load generator)</div>
+  <div class="card">
+    <div class="card-h">
+      <div><h3>Simulated players</h3><p class="sub">Worker threads that play the game through each region's gateway, using the workload mix from config/default.yaml.</p></div>
+      <div class="row">
+        <label class="field">Players<input type="number" id="ld-workers" value="12" min="1" max="96"></label>
+        <label class="field">Think time (ms)<input type="number" id="ld-think" value="0" min="0" max="5000"></label>
+        <button class="btn primary" id="ld-start">Start</button>
+        <button class="btn" id="ld-stop" disabled>Stop</button>
+      </div>
+    </div>
+    <div class="grid g2">
+      <div><svg class="chart" id="c-throughput"></svg><div class="legend" id="l-throughput"></div></div>
+      <div><svg class="chart" id="c-latency"></svg><div class="legend" id="l-latency"></div></div>
+    </div>
+    <div class="grid g3" style="margin-top:10px">
+      <div><div class="muted" style="font-size:12px;margin-bottom:4px">Requests by operation</div><div id="ld-ops"></div></div>
+      <div><div class="muted" style="font-size:12px;margin-bottom:4px">Totals</div><div class="stats" id="ld-totals" style="grid-template-columns:1fr"></div></div>
+      <div><div class="muted" style="font-size:12px;margin-bottom:4px">Errors</div><div id="ld-errors" class="faint" style="font-size:12.5px">none</div></div>
+    </div>
+  </div>
+
+  <div class="section-title">Consistency tiers, live</div>
+  <div class="grid g2">
+    <div class="card"><h3>Read latency by region</h3><p class="sub">Strong reads go to the leaseholder in us-west; follower reads are served by the nearest replica.</p>
+      <svg class="chart" id="c-reads"></svg><div class="legend" id="l-reads"></div></div>
+    <div class="card"><h3>How old the data is</h3><p class="sub">Age of the heartbeat value each read returned (written in us-west every 200 ms).</p>
+      <svg class="chart" id="c-stale"></svg><div class="legend" id="l-stale"></div></div>
+  </div>
+
+  <div class="section-title">Activity</div>
+  <div class="grid g2">
+    <div class="card"><h3>Cluster SQL activity</h3><p class="sub">Transactions committed per second across all nodes, and transaction restarts (serialization retries).</p>
+      <svg class="chart" id="c-cluster"></svg><div class="legend" id="l-cluster"></div></div>
+    <div class="card"><div class="card-h"><div><h3>Activity log</h3><p class="sub">Everything changed from this dashboard.</p></div></div><div class="log" id="log"></div></div>
+  </div>
+</section>
+
+<!-- ============================== CLUSTER -->
+<section class="tab" id="tab-cluster">
+  <div class="grid g2">
+    <div class="card span2">
+      <div class="card-h"><div><h3>Tables</h3><p class="sub">Where each table lives and how its rows are split across home regions.</p></div>
+        <button class="btn small" id="tbl-refresh">Refresh</button></div>
+      <div class="tablewrap" style="max-height:none"><table id="tbl"></table></div>
+    </div>
+    <div class="card span2">
+      <div class="card-h"><div><h3>Replica placement</h3><p class="sub">For every range: where its voting replicas, read-only (non-voting) replicas and leaseholder are.</p></div>
+        <button class="btn small" id="pl-refresh">Re-inspect</button></div>
+      <div id="pl-summary"></div>
+      <div class="grid g2" style="margin-top:12px">
+        <div><div class="muted" style="font-size:12px;margin-bottom:6px">Per node</div><div class="tablewrap"><table id="pl-nodes"></table></div></div>
+        <div><div class="muted" style="font-size:12px;margin-bottom:6px">Per table</div><div class="tablewrap"><table id="pl-tables"></table></div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Partitions of players</h3><p class="sub">One partition per region (REGIONAL BY ROW).</p>
+      <div class="tablewrap"><table id="parts"></table></div>
+    </div>
+    <div class="card">
+      <h3>Query plans</h3><p class="sub">EXPLAIN ANALYZE shows which regions a query touches.</p>
+      <div class="row" style="margin-bottom:8px">
+        <button class="btn small" data-explain="local">Local: one player's farm</button>
+        <button class="btn small" data-explain="cross">Cross-region: richest per region</button>
+        <button class="btn small" data-explain="follower">Follower read: leaderboard</button>
+      </div>
+      <div class="tablewrap" style="max-height:340px;padding:10px"><pre id="plan" class="faint">Choose a query.</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== PLAY -->
+<section class="tab" id="tab-play">
+  <div class="grid g3">
+    <div class="card span2">
+      <div class="card-h"><div><h3>Player</h3><p class="sub">Every action is one database transaction through the player's home-region gateway.</p></div>
+        <div class="row">
+          <select id="pl-region"></select>
+          <button class="btn" id="pl-random">Random player</button>
+        </div>
+      </div>
+      <div class="row" style="margin-bottom:10px"><input type="text" id="pl-id" placeholder="player id" style="flex:1;font-family:var(--mono);font-size:12.5px"><button class="btn small" id="pl-load">Load</button></div>
+      <div id="player" class="empty">Pick a random player to start.</div>
+      <div id="play-result"></div>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>Golden Seed</h3><p class="sub">Buy one seed from a shared field (critical tier).</p>
+        <div class="row">
+          <label class="field">Field<select id="gs-field"></select></label>
+          <label class="field">Strategy<select id="gs-mode"><option>pessimistic</option><option>serializable</option><option>optimistic</option></select></label>
+          <button class="btn primary" id="gs-buy" style="align-self:end">Buy</button>
+        </div>
+        <div id="gs-result"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><div><h3>Leaderboard</h3><p class="sub">Delay-tolerant tier.</p></div></div>
+        <div class="row" style="margin-bottom:8px">
+          <select id="lb-region"></select>
+          <div class="switch" id="lb-kind"><button data-v="follower" class="on">Follower read</button><button data-v="strong">Strong read</button></div>
+          <button class="btn small" id="lb-go">Read</button>
+        </div>
+        <div id="lb-meta" class="muted" style="font-size:12.5px;margin-bottom:6px"></div>
+        <div class="tablewrap" style="max-height:300px"><table id="lb"></table></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== EXPERIMENTS -->
+<section class="tab" id="tab-experiments">
+  <div class="grid g2">
+    <div class="card">
+      <h3>Golden Seed Drop</h3><p class="sub">Many buyers from all three regions race for one field until it sells out. Checks for overselling and runs the audit afterwards.</p>
+      <div class="row">
+        <label class="field">Strategy<select id="sd-mode">
+          <option value="pessimistic">pessimistic (FOR UPDATE)</option><option value="serializable">serializable + retry</option>
+          <option value="optimistic">optimistic (version check)</option><option value="unsafe">unsafe (teaching demo: lost update)</option></select></label>
+        <label class="field">Buyers<input type="number" id="sd-buyers" value="16" min="1" max="64"></label>
+        <label class="field">Seeds<input type="number" id="sd-stock" value="100" min="1" max="2000"></label>
+        <label class="field">Field<input type="number" id="sd-field" value="1" min="1"></label>
+        <button class="btn primary" id="sd-run" style="align-self:end">Run</button>
+      </div>
+      <div id="sd-live" style="margin-top:12px" class="hide">
+        <div class="row" style="justify-content:space-between;font-size:12.5px;margin-bottom:5px"><span id="sd-phase"></span><span id="sd-count" class="muted"></span></div>
+        <div class="progress"><i id="sd-bar" style="width:0"></i></div>
+      </div>
+      <div id="sd-result"></div>
+    </div>
+    <div class="card">
+      <h3>Strategy comparison</h3><p class="sub">p99 purchase latency for every run so far in this session. The dashed line is the 1,000 ms purchase budget.</p>
+      <svg class="chart" id="c-sd" style="height:220px"></svg><div class="legend" id="l-sd"></div>
+      <div class="tablewrap" style="margin-top:10px;max-height:220px"><table id="sd-runs"></table></div>
+    </div>
+
+    <div class="card">
+      <h3>Strong vs follower reads</h3><p class="sub">Read the leaderboard 20 times each way from one region and compare latency and freshness.</p>
+      <div class="row"><select id="rc-region"></select><button class="btn primary" id="rc-go">Compare</button></div>
+      <div id="rc-result"></div>
+    </div>
+    <div class="card">
+      <h3>Failures &amp; distance</h3><p class="sub">Kill a node or add delay between regions, then watch the Overview charts.</p>
+      <div id="faults"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== SQL -->
+<section class="tab" id="tab-sql">
+  <div class="card">
+    <div class="card-h">
+      <div><h3>SQL console</h3><p class="sub">Runs on the chosen region's gateway. Read-only unless you allow writes. Ctrl/⌘ + Enter to run.</p></div>
+      <div class="row">
+        <select id="sql-examples"><option value="">Examples…</option></select>
+        <select id="sql-region"></select>
+        <label class="row" style="gap:5px;font-size:12.5px"><input type="checkbox" id="sql-write">allow writes</label>
+        <button class="btn primary" id="sql-run">Run</button>
+      </div>
+    </div>
+    <textarea id="sql-text" rows="7" spellcheck="false">SELECT home_region, count(*) AS players FROM players GROUP BY 1 ORDER BY 1;</textarea>
+    <div id="sql-meta" class="muted" style="font-size:12.5px;margin:8px 0"></div>
+    <div id="sql-out"></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h3>History</h3><p class="sub">Click to load a query again (stored in this browser only).</p>
+    <div id="sql-hist" class="files"></div>
+  </div>
+</section>
+
+<!-- ============================== ADMIN -->
+<section class="tab" id="tab-admin">
+  <div class="grid g3">
+    <div class="card">
+      <h3>Invariant audit</h3><p class="sub">Coins and items conserved, nothing negative, nothing oversold, no duplicate trades.</p>
+      <div class="row"><button class="btn primary" data-admin="audit">Run audit</button><button class="btn" data-admin="rebaseline" data-confirm="Reset the audit baseline to the current totals?">Reset baseline</button></div>
+      <div id="ad-audit"></div>
+    </div>
+    <div class="card">
+      <h3>Shared fields</h3><p class="sub">Restock a field before a demo. Resets the audit baseline.</p>
+      <div class="row"><label class="field">Field<input type="number" id="ad-field" value="1" min="1"></label>
+        <label class="field">Seeds<input type="number" id="ad-qty" value="100" min="1"></label>
+        <button class="btn" id="ad-restock" style="align-self:end">Restock</button></div>
+      <div class="row" style="margin-top:12px"><button class="btn" data-admin="refresh-leaderboard">Refresh leaderboard now</button></div>
+    </div>
+    <div class="card">
+      <h3>Follower-read lag</h3><p class="sub">The closed-timestamp target decides how far behind follower reads are (CockroachDB default 3 s).</p>
+      <div class="row"><label class="field">Seconds<input type="number" id="ad-cts" value="3" min="0.2" max="30" step="0.1"></label>
+        <button class="btn" id="ad-cts-go" style="align-self:end">Apply</button></div>
+      <div class="faint" id="ad-cts-now" style="font-size:12px;margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <h3>Leaderboard locality</h3><p class="sub">GLOBAL makes strong reads local everywhere but writes slower. Compare with Experiments → Strong vs follower.</p>
+      <div class="switch" id="ad-loc"><button data-v="primary">Regional (us-west)</button><button data-v="global">Global</button></div>
+      <div class="faint" id="ad-loc-now" style="font-size:12px;margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <h3>Survival goal</h3><p class="sub">Zone: survive one node/zone. Region: survive a whole region (5 voters, slower writes). Rebalancing takes minutes.</p>
+      <div class="switch" id="ad-surv"><button data-v="zone">Zone failure</button><button data-v="region">Region failure</button></div>
+      <div class="faint" id="ad-surv-now" style="font-size:12px;margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <h3>Dashboard probes</h3><p class="sub">The heartbeat writer feeds the staleness chart. Turn it off while running E4 on the command line.</p>
+      <div class="switch" id="ad-hb"><button data-v="on">On</button><button data-v="off">Off</button></div>
+    </div>
+    <div class="card span2">
+      <h3>Cluster settings</h3><p class="sub">Current values (read-only here; change them in the SQL console with allow writes).</p>
+      <div class="tablewrap"><table id="ad-settings"></table></div>
+    </div>
+    <div class="card"><h3>Table localities</h3><p class="sub">Current value of the tables you can switch here.</p><div class="tablewrap"><table id="ad-locs"></table></div></div>
+  </div>
+</section>
+
+<!-- ============================== RESULTS -->
+<section class="tab" id="tab-results">
+  <div class="grid" style="grid-template-columns:minmax(220px,300px) minmax(0,1fr)">
+    <div class="card"><h3>Result files</h3><p class="sub">From results/ and results_milestone2/ in the repo.</p><div class="files" id="res-list"></div></div>
+    <div class="card"><div id="res-view" class="empty">Choose a file.</div></div>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const REGIONS = ["us-west","us-east","eu-west"];
+const RCOL = {"us-west":"var(--uw)","us-east":"var(--ue)","eu-west":"var(--ew)"};
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = (v, d=0) => v == null || Number.isNaN(v) ? "–" : Number(v).toLocaleString(undefined,{maximumFractionDigits:d, minimumFractionDigits:0});
+const ms = v => v == null ? "–" : v < 10 ? fmt(v,1) + " ms" : fmt(v) + " ms";
+const ago = t => { const s = Math.round(Date.now()/1000 - t); return s < 60 ? s + " s ago" : s < 3600 ? Math.round(s/60) + " min ago" : Math.round(s/3600) + " h ago"; };
+const clock = t => new Date(t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
+const rtag = r => `<span class="tag r" style="--rc:${RCOL[r]||"var(--faint)"}">${esc(r)}</span>`;
+
+async function api(path, body, method) {
+  const opt = body !== undefined ? {method: method || "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body)} : {};
+  const r = await fetch(path, opt);
+  let data; try { data = await r.json(); } catch { data = null; }
+  if (!r.ok) { const d = data && data.detail; throw new Error(typeof d === "string" ? d : d && d.detail ? d.detail : JSON.stringify(d || r.statusText)); }
+  return data;
+}
+function toast(msg, bad) { const d = document.createElement("div"); d.textContent = msg; if (bad) d.className = "bad"; $("#toast").append(d); setTimeout(() => d.remove(), bad ? 6000 : 3500); }
+async function guard(btn, fn) { if (btn) btn.disabled = true; try { return await fn(); } catch (e) { toast(e.message, true); } finally { if (btn) btn.disabled = false; } }
+
+/* ---------- theme */
+(function(){ let t; try { t = localStorage.getItem("fg-theme"); } catch {} if (t) document.documentElement.dataset.theme = t; })();
+$("#theme").onclick = () => {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const cur = document.documentElement.dataset.theme || (dark ? "dark" : "light");
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next; try { localStorage.setItem("fg-theme", next); } catch {}
+  redrawAll();
+};
+
+/* ---------- tabs */
+let tab = "overview";
+$$("#nav button").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab; $$("#nav button").forEach(x => x.classList.toggle("on", x === b));
+  $$(".tab").forEach(s => s.classList.toggle("on", s.id === "tab-" + tab));
+  try { localStorage.setItem("fg-tab", tab); } catch {}
+  onTab[tab] && onTab[tab]();
+});
+const onTab = {};
+
+/* ---------- tiny SVG line chart */
+const charts = {};
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v.replace(/var\((.*)\)/,"$1")).trim() || v; }
+function lineChart(id, series, o={}) {
+  charts[id] = [series, o];
+  const svg = document.getElementById(id); if (!svg || !svg.clientWidth) return;
+  const W = svg.clientWidth, H = svg.clientHeight, P = {l:46, r:10, t:10, b:22};
+  const pts = series.flatMap(s => s.points.filter(p => p[1] != null));
+  let x0 = o.x0 ?? Math.min(...pts.map(p => p[0])), x1 = o.x1 ?? Math.max(...pts.map(p => p[0]));
+  if (!pts.length) { svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">${esc(o.empty || "no data yet")}</text>`; return; }
+  if (x1 - x0 < 1) x1 = x0 + 1;
+  let y1 = Math.max(o.yMin ?? 0, ...pts.map(p => p[1]), o.ref ?? 0) * 1.12 || 1, y0 = 0;
+  if (o.log) { y0 = Math.log10(Math.max(0.1, Math.min(...pts.map(p=>p[1]).filter(v=>v>0)) / 1.5)); y1 = Math.log10(y1); }
+  const tx = x => P.l + (x - x0) / (x1 - x0) * (W - P.l - P.r);
+  const ty = v => { const y = o.log ? Math.log10(Math.max(v, 1e-3)) : v; return H - P.b - (y - y0) / (y1 - y0) * (H - P.t - P.b); };
+  let g = "";
+  const ticks = o.log ? [0.1,1,10,100,1000,10000].filter(v => Math.log10(v) >= y0 && Math.log10(v) <= y1) : nice(y1);
+  const line = css("--line"), faint = css("--faint");
+  for (const v of ticks) g += `<line x1="${P.l}" x2="${W-P.r}" y1="${ty(v)}" y2="${ty(v)}" stroke="${line}"/><text x="${P.l-6}" y="${ty(v)+3.5}" text-anchor="end">${o.yfmt ? o.yfmt(v) : fmt(v, v < 1 ? 1 : 0)}</text>`;
+  const nx = Math.min(6, Math.floor((W-P.l-P.r)/90));
+  const xt = o.xticks || Array.from({length: nx + 1}, (_, i) => x0 + (x1-x0)*i/nx);
+  xt.forEach((x, i) => { g += `<text x="${tx(x)}" y="${H-6}" text-anchor="${x<=x0?"start":x>=x1?"end":"middle"}">${o.xfmt ? o.xfmt(x) : clock(x)}</text>`; });
+  if (o.ref != null) g += `<line x1="${P.l}" x2="${W-P.r}" y1="${ty(o.ref)}" y2="${ty(o.ref)}" stroke="${css("--bad")}" stroke-dasharray="4 4" opacity=".7"/>`;
+  for (const s of series) {
+    const col = css(s.color); let d = "", pen = false;
+    for (const [x, y] of s.points) { if (y == null) { pen = false; continue; } d += (pen ? "L" : "M") + tx(x).toFixed(1) + "," + ty(y).toFixed(1); pen = true; }
+    if (s.bars) { const bw = Math.max(1.5, (W-P.l-P.r)/Math.max(1, s.points.length) - 1);
+      g += s.points.filter(p => p[1]).map(([x,y]) => `<rect x="${(tx(x)-bw/2).toFixed(1)}" y="${ty(y).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H-P.b-ty(y)).toFixed(1)}" fill="${col}" opacity=".85"/>`).join(""); }
+    else g += `<path d="${d}" fill="none" stroke="${col}" stroke-width="${s.width||1.8}" ${s.dash?`stroke-dasharray="${s.dash}"`:""} stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (s.dots) g += s.points.filter(p=>p[1]!=null).map(([x,y]) => `<circle cx="${tx(x)}" cy="${ty(y)}" r="3.5" fill="${col}"/>`).join("");
+  }
+  g += `<line x1="${P.l}" x2="${W-P.r}" y1="${H-P.b}" y2="${H-P.b}" stroke="${faint}" opacity=".5"/>`;
+  g += `<g class="hover" style="display:none"><line y1="${P.t}" y2="${H-P.b}" stroke="${faint}" stroke-dasharray="2 3"/><rect rx="6" fill="${css("--panel")}" stroke="${css("--line-2")}"/><text></text></g>`;
+  svg.innerHTML = g;
+  const hov = svg.querySelector(".hover");
+  svg.onmousemove = e => {
+    const r = svg.getBoundingClientRect(), mx = e.clientX - r.left; if (mx < P.l) { hov.style.display = "none"; return; }
+    const x = x0 + (mx - P.l) / (W - P.l - P.r) * (x1 - x0);
+    const lines = [o.xfmt ? o.xfmt(x) : clock(x)];
+    for (const s of series) { let best = null; for (const p of s.points) if (p[1] != null && (!best || Math.abs(p[0]-x) < Math.abs(best[0]-x))) best = p; if (best) lines.push(`${s.name}: ${o.yfmt ? o.yfmt(best[1]) : fmt(best[1], best[1] < 10 ? 2 : 0)}${o.unit||""}`); }
+    hov.style.display = ""; hov.querySelector("line").setAttribute("x1", mx); hov.querySelector("line").setAttribute("x2", mx);
+    const t = hov.querySelector("text"); t.innerHTML = lines.map((l,i) => `<tspan x="0" dy="${i?14:0}" ${i==0?'style="font-weight:600"':""}>${esc(l)}</tspan>`).join("");
+    t.setAttribute("fill", css("--ink"));
+    const bw = Math.max(...lines.map(l => l.length)) * 6.2 + 14, bh = lines.length * 14 + 8, bx = mx + 10 + bw > W ? mx - bw - 10 : mx + 10;
+    const rect = hov.querySelector("rect"); rect.setAttribute("x", bx); rect.setAttribute("y", P.t); rect.setAttribute("width", bw); rect.setAttribute("height", bh);
+    t.setAttribute("transform", `translate(${bx+7},${P.t+15})`); t.querySelectorAll("tspan").forEach(s => s.setAttribute("x", 0));
+  };
+  svg.onmouseleave = () => hov.style.display = "none";
+}
+function nice(max) { const step = Math.pow(10, Math.floor(Math.log10(max/4))); const m = [1,2,2.5,5,10].find(m => max/(step*m) <= 5) || 10; const out = []; for (let v = 0; v <= max; v += step*m) out.push(+v.toFixed(6)); return out; }
+function legend(id, items) { $(id).innerHTML = items.map(([n,c,dash]) => `<span><i style="background:${dash?`repeating-linear-gradient(90deg,${c} 0 4px,transparent 4px 7px)`:c}"></i>${esc(n)}</span>`).join(""); }
+function redrawAll() { for (const [id,[s,o]] of Object.entries(charts)) lineChart(id, s, o); }
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(redrawAll, 150); });
+
+/* ---------- overview */
+let samples = [], lastT = 0, overview = null;
+async function pollOverview() {
+  try {
+    const [o, m] = await Promise.all([api("/api/overview"), api("/api/metrics?since=" + lastT)]);
+    overview = o; samples = samples.concat(m.samples).slice(-300); if (samples.length) lastT = samples.at(-1).t;
+    renderHeader(o); if (tab === "overview") renderOverview(o);
+  } catch (e) { $("#p-db").innerHTML = `<span class="dot bad"></span><b>dashboard offline</b>`; }
+}
+function renderHeader(o) {
+  const live = o.nodes.filter(n => n.is_live).length;
+  $("#p-db").innerHTML = `<span class="dot ok"></span><b>${esc(o.dialect)}</b> ${esc((o.version||"").match(/v\d+\.\d+\.\d+/)?.[0] || "")}`;
+  $("#p-nodes").innerHTML = `<span class="dot ${live === o.nodes.length ? "ok" : "bad"}"></span>nodes <b>${live}/${o.nodes.length}</b> live`;
+  $("#p-survival").innerHTML = `survival <b>${esc(o.db.survival ? o.db.survival + " failure" : "–")}</b>`;
+  $("#p-load").innerHTML = `<span class="dot ${o.load.running ? "ok" : ""}"></span>players <b>${o.load.running ? fmt(o.load.ok_per_s) + " req/s" : "idle"}</b>`;
+  $("#ld-start").disabled = o.load.running; $("#ld-stop").disabled = !o.load.running;
+}
+function renderOverview(o) {
+  const live = o.nodes.filter(n => n.is_live).length, L = o.load, c = o.latest?.cluster || {};
+  const au = o.last_audit;
+  const k = [
+    ["Live nodes", `${live}<small>/ ${o.nodes.length}</small>`, live === o.nodes.length ? "all healthy" : `${o.nodes.length - live} down`],
+    ["Throughput", L.running ? `${fmt(L.ok_per_s)}<small>req/s</small>` : "–", L.running ? `${fmt(L.rejected_per_s)}/s rejected by game rules` : "players idle"],
+    ["p99 latency", L.p99_ms != null ? `${fmt(L.p99_ms)}<small>ms</small>` : "–", L.p50_ms != null ? `p50 ${ms(L.p50_ms)}` : "last 5 s"],
+    ["Success rate", L.success_pct != null ? `${fmt(L.success_pct, 2)}<small>%</small>` : "–", L.fail_per_s ? `${fmt(L.fail_per_s,1)} failed/s` : "no failures"],
+    ["Txn commits", c.txn_commits_per_s != null ? `${fmt(c.txn_commits_per_s)}<small>/s</small>` : "–", c.restarts_per_s != null ? `${fmt(c.restarts_per_s,1)} restarts/s` : "whole cluster"],
+    ["Last audit", au ? (au.result.passed ? `<span style="color:var(--ok)">Passed</span>` : `<span style="color:var(--bad)">Failed</span>`) : "–", au ? ago(au.t) : "not run yet"],
+  ];
+  $("#kpis").innerHTML = k.map(([a,b,n]) => `<div class="card kpi"><div class="k">${a}</div><div class="v">${b}</div><div class="n">${n}</div></div>`).join("");
+  const latest = o.latest?.regions || {};
+  $("#regions").innerHTML = REGIONS.map(r => {
+    const ns = o.nodes.filter(n => n.region === r), p = latest[r] || {};
+    const nodes = ns.length ? ns.map(n => `<div class="node ${n.is_live ? "" : "dead"}"><span class="dot ${n.is_live ? "ok" : "bad"}"></span>
+      <div style="min-width:0"><span class="nid">n${n.node_id}</span> <span class="meta">${esc(n.zone || "")} · ${esc(n.address || "")}</span></div>
+      <div class="nums">${n.is_live ? `${fmt(n.leases)} leases · ${fmt(n.replicas ?? n.ranges)} repl${n.cpu_pct != null ? ` · ${fmt(n.cpu_pct)}% cpu` : ""}` : "<b style='color:var(--bad)'>down</b>"}</div></div>`).join("")
+      : `<div class="empty">no nodes report this region</div>`;
+    return `<div class="card region-card" style="--rc:${RCOL[r]}"><div class="card-h"><div class="region-name"><span class="sw"></span>${r}</div>
+      <span class="tag ${p.up === false ? "bad" : "ok"}">${p.up === false ? "gateway down" : "gateway up"}</span></div>
+      <div class="nodes">${nodes}</div>
+      <div class="stats"><div><span>Gateway ping</span><b>${ms(p.ping_ms)}</b></div><div><span>Strong read</span><b>${ms(p.strong_ms)}</b></div>
+      <div><span>Follower read</span><b>${ms(p.follower_ms)}</b></div><div><span>Follower data age</span><b>${p.follower_stale_s != null ? fmt(p.follower_stale_s,1) + " s" : "–"}</b></div></div></div>`;
+  }).join("");
+  const S = samples;
+  lineChart("c-reads", REGIONS.flatMap(r => [
+    {name: r + " strong", color: RCOL[r], points: S.map(s => [s.t, s.regions[r]?.strong_ms ?? null])},
+    {name: r + " follower", color: RCOL[r], dash: "4 3", points: S.map(s => [s.t, s.regions[r]?.follower_ms ?? null])}]), {unit: " ms", log: true, yfmt: v => v < 1 ? fmt(v,1) : fmt(v)});
+  legend("#l-reads", REGIONS.flatMap(r => [[r + " strong", css(RCOL[r])], [r + " follower", css(RCOL[r]), true]]));
+  lineChart("c-stale", REGIONS.flatMap(r => [
+    {name: r + " strong", color: RCOL[r], points: S.map(s => [s.t, s.regions[r]?.strong_stale_s ?? null])},
+    {name: r + " follower", color: RCOL[r], dash: "4 3", points: S.map(s => [s.t, s.regions[r]?.follower_stale_s ?? null])}]), {unit: " s", yfmt: v => fmt(v, 1)});
+  legend("#l-stale", REGIONS.flatMap(r => [[r + " strong", css(RCOL[r])], [r + " follower", css(RCOL[r]), true]]));
+  lineChart("c-cluster", [
+    {name: "commits/s", color: "var(--accent)", points: S.map(s => [s.t, s.cluster?.txn_commits_per_s ?? null])},
+    {name: "restarts/s", color: "var(--bad)", points: S.map(s => [s.t, s.cluster?.restarts_per_s ?? null])},
+    {name: "live nodes ×10", color: "var(--faint)", dash: "2 3", points: S.map(s => [s.t, s.cluster?.live_nodes != null ? s.cluster.live_nodes * 10 : null])}]);
+  legend("#l-cluster", [["commits/s", css("--accent")], ["restarts/s", css("--bad")], ["live nodes ×10", css("--faint"), true]]);
+}
+async function pollLoad() {
+  try {
+    const s = await api("/api/load"); const tl = s.timeline;
+    lineChart("c-throughput", [
+      {name: "succeeded", color: "var(--accent)", bars: true, points: tl.map(b => [b.t, b.ok])},
+      {name: "failed", color: "var(--bad)", bars: true, points: tl.map(b => [b.t, b.fail])}], {unit: " req/s", empty: "start the players to see throughput"});
+    legend("#l-throughput", [["succeeded / s", css("--accent")], ["failed / s", css("--bad")]]);
+    lineChart("c-latency", [{name: "p99", color: "var(--strong)", points: tl.map(b => [b.t, b.p99_ms])}], {unit: " ms", empty: "p99 latency per second"});
+    legend("#l-latency", [["p99 latency per second (ms)", css("--strong")]]);
+    const T = s.totals || {};
+    $("#ld-totals").innerHTML = [["Succeeded", T.ok], ["Rejected by game rules", T.rejected], ["Failed", T.fail], ["Retries", T.retries], ["p50 / p99", `${ms(s.p50_ms)} / ${ms(s.p99_ms)}`]]
+      .map(([a,b]) => `<div><span>${a}</span><b>${typeof b === "string" ? b : fmt(b || 0)}</b></div>`).join("");
+    const ops = Object.entries(s.by_op || {});
+    $("#ld-ops").innerHTML = ops.length ? `<table>${ops.map(([k,v]) => `<tr><td>${esc(k.replaceAll("_"," "))}</td><td class="num">${fmt(v.ok||0)}</td><td class="num faint">${v.rejected ? fmt(v.rejected) + " rej" : ""}</td><td class="num" style="color:var(--bad)">${v.fail ? fmt(v.fail) + " fail" : ""}</td></tr>`).join("")}</table>` : `<div class="faint" style="font-size:12.5px">not started</div>`;
+    const errs = Object.entries(s.errors || {});
+    $("#ld-errors").innerHTML = errs.length ? errs.map(([k,v]) => `<div><span class="tag bad">${esc(k)}</span> ${fmt(v)}</div>`).join("") : "none";
+  } catch {}
+}
+$("#ld-start").onclick = e => guard(e.target, async () => { await api("/api/load/start", {workers: +$("#ld-workers").value, think_ms: +$("#ld-think").value}); toast("Players started"); pollOverview(); });
+$("#ld-stop").onclick = e => guard(e.target, async () => { await api("/api/load/stop", {}); toast("Players stopped"); pollOverview(); });
+
+async function pollLog() {
+  try { const a = await api("/api/activity");
+    $("#log").innerHTML = a.length ? a.map(x => `<div><time>${clock(x.t)}</time><span class="tag ${x.ok ? "" : "bad"}">${esc(x.kind)}</span><span>${esc(x.detail)}</span></div>`).join("") : `<div class="empty" style="display:block">nothing yet</div>`;
+  } catch {}
+}
+
+/* ---------- cluster */
+onTab.cluster = () => { loadTables(); loadPlacement(); loadParts(); };
+async function loadTables() {
+  const t = await api("/api/tables").catch(e => (toast(e.message, true), []));
+  $("#tbl").innerHTML = `<tr><th>Table</th><th>Locality</th><th class="num">Rows</th><th>Split by home region</th></tr>` + t.map(x => {
+    const tot = Object.values(x.by_region).reduce((a,b) => a+b, 0);
+    const split = tot ? `<div class="row" style="gap:8px;flex-wrap:nowrap"><div class="split" style="flex:1">${REGIONS.map(r => `<i style="width:${100*(x.by_region[r]||0)/tot}%;background:${RCOL[r]}"></i>`).join("")}</div>
+      <span class="faint" style="font-size:11.5px;white-space:nowrap">${REGIONS.map(r => Math.round(100*(x.by_region[r]||0)/tot) + "%").join(" / ")}</span></div>` : `<span class="faint">–</span>`;
+    return `<tr><td class="mono">${esc(x.table)}</td><td>${esc(x.locality)}</td><td class="num">${fmt(x.rows)}</td><td>${split}</td></tr>`; }).join("");
+}
+async function loadPlacement(refresh) {
+  $("#pl-summary").innerHTML = `<div class="faint">Inspecting ranges…</div>`;
+  const p = await api("/api/placement" + (refresh ? "?refresh=true" : "")).catch(e => ({note: e.message, tables: [], nodes: {}}));
+  if (p.note) { $("#pl-summary").innerHTML = `<div class="note">${esc(p.note)}</div>`; $("#pl-nodes").innerHTML = $("#pl-tables").innerHTML = ""; return; }
+  const all = p.tables.filter(t => !t.error), ranges = all.reduce((a,t) => a + t.ranges, 0), single = all.reduce((a,t) => a + t.single_region_voters, 0);
+  $("#pl-summary").innerHTML = `<div class="grid g3"><div class="card kpi" style="box-shadow:none"><div class="k">Ranges inspected</div><div class="v">${fmt(ranges)}</div></div>
+    <div class="card kpi" style="box-shadow:none"><div class="k">Voters all in one region</div><div class="v">${fmt(single)}<small>/ ${fmt(ranges)}</small></div><div class="n">quorum stays inside the home region</div></div>
+    <div class="card kpi" style="box-shadow:none"><div class="k">Tables</div><div class="v">${all.length}</div></div></div>`;
+  const nodes = Object.keys(p.nodes).sort((a,b) => a-b);
+  $("#pl-nodes").innerHTML = `<tr><th>Node</th><th>Region</th><th class="num">Voters</th><th class="num">Read-only</th><th class="num">Leases</th></tr>` +
+    nodes.map(n => { const v = p.nodes[n]; return `<tr><td>n${n}</td><td>${rtag(p.node_region[n])}</td><td class="num">${fmt(v.voters||0)}</td><td class="num">${fmt(v.non_voters||0)}</td><td class="num">${fmt(v.leases||0)}</td></tr>`; }).join("");
+  $("#pl-tables").innerHTML = `<tr><th>Table</th><th class="num">Ranges</th><th>Replica layout</th></tr>` + p.tables.map(t => t.error ? `<tr><td class="mono">${esc(t.table)}</td><td colspan="2" class="faint">${esc(t.error)}</td></tr>` :
+    `<tr><td class="mono">${esc(t.table)}</td><td class="num">${t.ranges}</td><td>${Object.entries(t.layouts).map(([k,v]) => `<div>${v} × ${esc(k)}</div>`).join("")}</td></tr>`).join("");
+}
+async function loadParts() {
+  const p = await api("/api/partitions?table=players").catch(() => ({rows: []}));
+  const rows = p.rows || [];
+  $("#parts").innerHTML = rows.length ? `<tr><th>Partition</th><th>Index</th><th>Value</th></tr>` + rows.map(r => `<tr><td>${rtag(r.partition_name)}</td><td class="mono">${esc(r.index_name)}</td><td class="mono">${esc(r.partition_value)}</td></tr>`).join("") : `<tr><td class="empty">Partitions need CockroachDB.</td></tr>`;
+}
+$("#tbl-refresh").onclick = loadTables;
+$("#pl-refresh").onclick = () => loadPlacement(true);
+$$("[data-explain]").forEach(b => b.onclick = () => guard(b, async () => {
+  const r = await api("/api/explain?kind=" + b.dataset.explain);
+  $("#plan").className = ""; $("#plan").textContent = r.sql + "\n\n" + r.plan.join("\n");
+}));
+
+/* ---------- play */
+const regionSelect = (sel, def) => { $(sel).innerHTML = REGIONS.map(r => `<option ${r === def ? "selected" : ""}>${r}</option>`).join(""); };
+regionSelect("#pl-region", "us-west"); regionSelect("#lb-region", "eu-west"); regionSelect("#rc-region", "eu-west"); regionSelect("#sql-region", "us-west");
+let player = null, lastTrade = null;
+onTab.play = () => { loadFields(); if (!player) randomPlayer(); };
+function resultBox(r, what) {
+  const meta = `${ms(r.ms)} via ${r.gateway_region}${r.gateway_node ? " (gateway n" + r.gateway_node + ")" : ""}${r.retries ? ` · ${r.retries} retries` : ""}`;
+  return r.ok ? `<div class="result ok"><b>${esc(what)}</b> succeeded · ${meta}${r.result && typeof r.result === "object" ? `<pre class="faint" style="margin-top:4px">${esc(JSON.stringify(r.result))}</pre>` : ""}</div>`
+              : `<div class="result bad"><b>${esc(what)}</b> rejected: ${esc(r.code)} — ${esc(r.detail)} · ${meta}</div>`;
+}
+async function randomPlayer() { const r = await api("/api/play/random-player?region=" + $("#pl-region").value).catch(e => toast(e.message, true)); if (r) { $("#pl-id").value = r.player_id; loadPlayer(); } }
+async function loadPlayer() {
+  const id = $("#pl-id").value.trim(); if (!id) return;
+  const r = await api("/api/play/player/" + id).catch(e => (toast(e.message, true), null)); if (!r) return;
+  if (!r.ok) { $("#player").innerHTML = resultBox(r, "Load player"); return; }
+  player = r.result; const p = player.player, f = player.farm;
+  $("#player").className = "";
+  $("#player").innerHTML = `<div class="row" style="gap:16px;margin-bottom:12px">
+      <div><div class="faint" style="font-size:12px">Username</div><b>${esc(p.username)}</b></div>
+      <div><div class="faint" style="font-size:12px">Home region</div>${rtag(p.region)}</div>
+      <div><div class="faint" style="font-size:12px">Level</div><b>${p.level}</b></div>
+      <div><div class="faint" style="font-size:12px">Coins</div><b>${fmt(p.coins)}</b></div>
+      <div class="faint" style="font-size:12px;margin-left:auto">read in ${ms(r.ms)} (strong read via ${r.gateway_region})</div></div>
+    <div class="row" style="justify-content:space-between;margin-bottom:6px"><b style="font-size:13px">Farm plots</b><button class="btn small" id="skip">Skip growth time</button></div>
+    <div class="plots">${f.plots.map(pl => { const ready = pl.ready_at && new Date(pl.ready_at) <= new Date();
+      return `<div class="plot"><div class="crop">${pl.crop_name ? esc(pl.crop_name) : '<span class="faint">empty</span>'}</div>
+      <div class="faint" style="font-size:11.5px">${pl.crop_name ? (ready ? "ready to harvest" : "ready " + new Date(pl.ready_at).toLocaleTimeString()) : "plant something"}</div>
+      ${pl.crop_name ? `<button class="btn small" data-harvest="${pl.plot_id}" ${ready ? "" : "disabled"}>Harvest</button>`
+        : `<div class="row" style="gap:4px"><select data-crop="${pl.plot_id}" style="flex:1;padding:3px 5px;font-size:12px">${["Wheat","Corn","Carrot","Potato","Tomato","Pumpkin","Strawberry","Sunflower"].map((c,i) => `<option value="${i+1}">${c}</option>`).join("")}</select><button class="btn small" data-plant="${pl.plot_id}">Plant</button></div>`}</div>`; }).join("")}</div>
+    <div class="row" style="justify-content:space-between;margin:14px 0 6px"><b style="font-size:13px">Inventory</b><span class="faint" style="font-size:12px">Sell one item to a player in another region (cross-region transaction)</span></div>
+    <div class="tablewrap" style="max-height:220px"><table><tr><th>Item</th><th class="num">Qty</th><th>Sell to</th><th class="num">Price</th><th></th></tr>
+    ${f.inventory.map(i => `<tr><td>${esc(i.name || "item " + i.item_type_id)}</td><td class="num">${fmt(i.quantity)}</td>
+      <td><select data-buyer-region="${i.item_type_id}" style="padding:2px 5px;font-size:12px">${REGIONS.map(r => `<option ${r === REGIONS.find(x => x !== p.region) ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+      <td class="num"><input type="number" value="10" min="0" data-price="${i.item_type_id}" style="width:70px;padding:2px 6px"></td>
+      <td><button class="btn small" data-sell="${i.item_type_id}">Sell 1</button></td></tr>`).join("") || `<tr><td colspan="5" class="empty">empty inventory</td></tr>`}</table></div>`;
+  $("#skip").onclick = e => guard(e.target, async () => { const r = await api("/api/play/skip-growth", {player_id: id}); toast(`${r.result || 0} plots are ready now`); loadPlayer(); });
+  $$("[data-harvest]").forEach(b => b.onclick = () => guard(b, async () => { const r = await api("/api/play/harvest", {player_id: id, plot_id: b.dataset.harvest}); $("#play-result").innerHTML = resultBox(r, "Harvest"); loadPlayer(); }));
+  $$("[data-plant]").forEach(b => b.onclick = () => guard(b, async () => { const crop = +$(`[data-crop="${b.dataset.plant}"]`).value; const r = await api("/api/play/plant", {player_id: id, plot_id: b.dataset.plant, crop_type_id: crop}); $("#play-result").innerHTML = resultBox(r, "Plant"); loadPlayer(); }));
+  $$("[data-sell]").forEach(b => b.onclick = () => guard(b, async () => {
+    const it = +b.dataset.sell, breg = $(`[data-buyer-region="${it}"]`).value, price = +$(`[data-price="${it}"]`).value;
+    const buyer = await api("/api/play/random-player?region=" + breg);
+    const body = {seller_id: id, buyer_id: buyer.player_id, item_type_id: it, quantity: 1, price};
+    const r = await api("/api/play/trade", body); lastTrade = {...body, request_id: r.request_id};
+    $("#play-result").innerHTML = resultBox(r, `Trade ${r.seller_region} → ${r.buyer_region}${r.cross_region ? " (cross-region)" : ""}`) +
+      (r.ok ? `<div class="row" style="margin-top:6px"><span class="faint mono" style="font-size:11.5px">request ${esc(r.request_id)}</span><button class="btn small" id="resend">Send the same request again</button><span class="faint" style="font-size:12px">— shows idempotency: no second charge</span></div>` : "");
+    const rs = $("#resend"); if (rs) rs.onclick = () => guard(rs, async () => { const r2 = await api("/api/play/trade", lastTrade);
+      $("#play-result").insertAdjacentHTML("beforeend", r2.ok && r2.result.replayed ? `<div class="result ok">Resent with the same request id: <b>returned the stored result</b> (trade ${esc(r2.result.trade_id)}), nothing charged twice · ${ms(r2.ms)}</div>` : resultBox(r2, "Resend")); loadPlayer(); });
+    loadPlayer();
+  }));
+}
+$("#pl-random").onclick = randomPlayer; $("#pl-load").onclick = loadPlayer;
+async function loadFields() {
+  const f = await api("/api/play/fields").catch(() => []);
+  $("#gs-field").innerHTML = f.map(x => `<option value="${x.field_id}">#${x.field_id} · ${x.region} · ${x.quantity_remaining} left</option>`).join("");
+}
+$("#gs-buy").onclick = e => guard(e.target, async () => {
+  if (!player) return toast("Load a player first", true);
+  const r = await api("/api/play/buy", {player_id: $("#pl-id").value, field_id: +$("#gs-field").value, mode: $("#gs-mode").value});
+  $("#gs-result").innerHTML = resultBox(r, "Purchase"); loadFields(); loadPlayer();
+});
+let lbKind = "follower";
+$$("#lb-kind button").forEach(b => b.onclick = () => { lbKind = b.dataset.v; $$("#lb-kind button").forEach(x => x.classList.toggle("on", x === b)); readLb(); });
+async function readLb() {
+  const r = await api(`/api/play/leaderboard?region=${$("#lb-region").value}&fresh=${lbKind === "strong"}`).catch(e => (toast(e.message, true), null)); if (!r) return;
+  $("#lb-meta").innerHTML = `${r.follower_read ? "Follower read" : "Strong read"} from ${rtag(r.region)} in <b>${ms(r.ms)}</b>`;
+  $("#lb").innerHTML = `<tr><th>#</th><th>Player</th><th>Region</th><th class="num">Score</th></tr>` + r.rows.map((x,i) => `<tr><td>${i+1}</td><td class="mono">${esc(x.player_id.slice(0,8))}</td><td>${rtag(x.region)}</td><td class="num">${fmt(x.score)}</td></tr>`).join("");
+}
+$("#lb-go").onclick = readLb;
+
+/* ---------- experiments */
+onTab.experiments = () => { loadJobs(); loadFaults(); };
+let sdTimer = null;
+$("#sd-run").onclick = e => guard(e.target, async () => {
+  const mode = $("#sd-mode").value;
+  if (mode === "unsafe" && !confirm("Unsafe mode oversells on purpose and makes the audit fail. Reset the baseline afterwards in Admin. Continue?")) return;
+  const j = await api("/api/exp/seed-drop", {mode, buyers: +$("#sd-buyers").value, stock: +$("#sd-stock").value, field_id: +$("#sd-field").value});
+  $("#sd-live").classList.remove("hide"); $("#sd-result").innerHTML = ""; $("#sd-run").disabled = true;
+  clearInterval(sdTimer); sdTimer = setInterval(() => watchJob(j.id), 400);
+});
+async function watchJob(id) {
+  const j = await api("/api/exp/jobs/" + id).catch(() => null); if (!j) return;
+  const stock = j.params.stock;
+  $("#sd-phase").textContent = {queued: "Queued", preparing: "Preparing buyers and restocking the field…", buying: "Buyers are racing…", checking: "Checking for overselling and running the audit…", done: "Done", failed: "Failed"}[j.phase] || j.phase;
+  $("#sd-count").textContent = `${j.bought} / ${stock} purchases acknowledged · ${j.retries} retries`;
+  $("#sd-bar").style.width = Math.min(100, 100 * j.bought / stock) + "%";
+  if (j.phase === "done" || j.phase === "failed") {
+    clearInterval(sdTimer); $("#sd-run").disabled = false;
+    if (j.phase === "failed") { $("#sd-result").innerHTML = `<div class="result bad">${esc(j.error)}</div>`; return; }
+    const r = j.result, safe = r.oversold === 0 && r.lost_update === 0;
+    $("#sd-result").innerHTML = `<div class="result ${safe && r.audit_passed ? "ok" : "bad"}">
+      <div class="row" style="gap:6px;margin-bottom:6px"><span class="tag ${r.oversold ? "bad" : "ok"}">${r.oversold ? r.oversold + " oversold" : "no overselling"}</span>
+      <span class="tag ${r.audit_passed ? "ok" : "bad"}">audit ${r.audit_passed ? "passed" : "failed"}</span>
+      ${r.lost_update ? `<span class="tag bad">${r.lost_update} lost updates</span>` : ""}</div>
+      <div class="stats"><div><span>Purchases acknowledged</span><b>${r.purchases_acknowledged}</b></div><div><span>Seeds sold (in DB)</span><b>${r.seeds_sold_in_db}</b></div>
+      <div><span>p50 / p99</span><b>${ms(r.p50_ms)} / ${ms(r.p99_ms)}</b></div><div><span>Retries per purchase</span><b>${fmt(r.retries_per_buy, 2)}</b></div>
+      <div><span>Throughput</span><b>${fmt(r.throughput_per_s, 1)} /s</b></div><div><span>Took</span><b>${fmt(r.seconds, 1)} s</b></div>
+      <div><span>Bought by region</span><b>${REGIONS.map(x => r.by_region[x] || 0).join(" / ")}</b></div><div><span>Stock left</span><b>${r.stock_left}</b></div></div>
+      ${r.lost_update ? `<div style="margin-top:8px">${r.purchases_acknowledged} buyers were told they got a seed, but there were only ${r.stock}. Buyers read the same stock and each wrote back "stock − 1", overwriting each other (a lost update).</div>` : ""}
+      ${r.cleaned_up ? `<div class="faint" style="margin-top:6px">The field was reset and the audit baseline stored again, so the next run starts clean.</div>` : ""}</div>`;
+    loadJobs(); pollLog();
+  }
+}
+async function loadJobs() {
+  const js = (await api("/api/exp/jobs").catch(() => [])).filter(j => j.result).reverse();
+  $("#sd-runs").innerHTML = js.length ? `<tr><th>Strategy</th><th class="num">Buyers</th><th class="num">p50</th><th class="num">p99</th><th class="num">Retries/buy</th><th class="num">Buys/s</th><th>Correct</th></tr>` +
+    js.slice().reverse().map(j => { const r = j.result; return `<tr><td>${esc(r.mode)}</td><td class="num">${r.buyers}</td><td class="num">${ms(r.p50_ms)}</td><td class="num">${ms(r.p99_ms)}</td><td class="num">${fmt(r.retries_per_buy,2)}</td><td class="num">${fmt(r.throughput_per_s,1)}</td><td>${r.oversold || !r.audit_passed ? '<span class="tag bad">no</span>' : '<span class="tag ok">yes</span>'}</td></tr>`; }).join("")
+    : `<tr><td class="empty">Run the Golden Seed Drop to compare strategies.</td></tr>`;
+  const cols = {pessimistic: "var(--ok)", serializable: "var(--strong)", optimistic: "var(--follower)", unsafe: "var(--bad)"};
+  const modes = [...new Set(js.map(j => j.result.mode))];
+  lineChart("c-sd", modes.map(m => ({name: m, color: cols[m], dots: true,
+      points: js.filter(j => j.result.mode === m).map(j => [j.result.buyers, j.result.p99_ms]).sort((a,b) => a[0]-b[0])})),
+    {ref: 1000, unit: " ms", xfmt: v => fmt(v) + " buyers", empty: "no runs yet", x0: 0,
+     xticks: [...new Set(js.map(j => j.result.buyers))].sort((a,b) => a-b)});
+  legend("#l-sd", modes.map(m => [m, css(cols[m])]).concat([["1,000 ms budget", css("--bad"), true]]));
+}
+$("#rc-go").onclick = e => guard(e.target, async () => {
+  const r = await api("/api/exp/read-compare?region=" + $("#rc-region").value);
+  const speed = r.follower_ms.p50 ? r.strong_ms.p50 / r.follower_ms.p50 : null;
+  $("#rc-result").innerHTML = `<div class="result ok"><table><tr><th></th><th class="num">p50</th><th class="num">p99</th><th class="num">Data age</th></tr>
+    <tr><td><b style="color:var(--strong)">Strong</b> (leaseholder)</td><td class="num">${ms(r.strong_ms.p50)}</td><td class="num">${ms(r.strong_ms.p99)}</td><td class="num">${fmt(r.strong_stale_s, 2)} s</td></tr>
+    <tr><td><b style="color:var(--follower)">Follower</b> (nearest replica)</td><td class="num">${ms(r.follower_ms.p50)}</td><td class="num">${ms(r.follower_ms.p99)}</td><td class="num">${fmt(r.follower_stale_s, 2)} s</td></tr></table>
+    <div class="muted" style="margin-top:6px">${speed && speed > 1.2 ? `From ${esc(r.region)}, follower reads were <b>${fmt(speed,1)}× faster</b> at the median, in exchange for data about ${fmt(r.follower_stale_s,1)} s old.` : `No big latency difference right now. Add delay between regions (Failures & distance) and compare again.`}</div></div>`;
+  pollLog();
+});
+async function loadFaults() {
+  const s = await api("/api/admin/state").catch(() => ({}));
+  if (!s.docker) { $("#faults").innerHTML = `<div class="note">Docker isn't reachable from the dashboard, so nodes can't be stopped from here.<br><br>
+    To crash a node, run this on the laptop that hosts it, and watch the Overview tab:<pre style="margin-top:6px">docker kill farm-ddb-roach2-1      # crash\ndocker start farm-ddb-roach2-1     # bring it back</pre></div>`; return; }
+  $("#faults").innerHTML = `<div class="muted" style="font-size:12px;margin-bottom:6px">CockroachDB containers on this machine</div>
+    <div class="tablewrap" style="max-height:260px"><table><tr><th>Node</th><th>Status</th><th></th></tr>${s.docker.map(n => `<tr><td class="mono">${esc(n.service)}</td>
+      <td><span class="tag ${n.status === "running" ? "ok" : "bad"}">${esc(n.status)}</span></td>
+      <td style="text-align:right">${n.status === "running" ? `<button class="btn small danger" data-kill="${n.service}">Kill</button>` : `<button class="btn small" data-start="${n.service}">Start</button>`}</td></tr>`).join("")}</table></div>
+    <div class="row" style="margin-top:12px"><label class="field">Delay between regions, one way (ms)<input type="number" id="netem-ms" value="25" min="0" max="500"></label>
+      <button class="btn" id="netem-go" style="align-self:end">Apply</button><button class="btn" id="netem-off" style="align-self:end">Remove</button></div>
+    <div class="faint" style="font-size:12px;margin-top:6px">25 ms each way ≈ 50 ms round trip. Applies to the nodes on this machine.</div><div id="netem-out"></div>`;
+  $$("[data-kill]").forEach(b => b.onclick = () => guard(b, async () => { if (!confirm(`Kill ${b.dataset.kill} (like pulling the power)?`)) return; await api("/api/admin/kill-node", {service: b.dataset.kill}); toast(b.dataset.kill + " killed — watch the Overview tab"); loadFaults(); }));
+  $$("[data-start]").forEach(b => b.onclick = () => guard(b, async () => { await api("/api/admin/start-node", {service: b.dataset.start}); toast(b.dataset.start + " started"); loadFaults(); }));
+  const net = async (b, v) => guard(b, async () => { const r = await api("/api/admin/netem", {delay_ms: v}); $("#netem-out").innerHTML = `<div class="result ok"><pre>${esc(r.applied.join("\n"))}</pre></div>`; toast(v ? `${v} ms added between regions` : "Delay removed"); });
+  $("#netem-go").onclick = e => net(e.target, +$("#netem-ms").value); $("#netem-off").onclick = e => net(e.target, 0);
+}
+
+/* ---------- SQL */
+const EXAMPLES = [
+  ["Players per region", "SELECT home_region, count(*) AS players FROM players GROUP BY 1 ORDER BY 1;"],
+  ["Nodes and localities", "SELECT node_id, address, locality, is_live FROM crdb_internal.gossip_nodes ORDER BY node_id;"],
+  ["Database regions", "SHOW REGIONS FROM DATABASE farm;"],
+  ["Survival goal", "SHOW SURVIVAL GOAL FROM DATABASE farm;"],
+  ["Partitions of players", "SHOW PARTITIONS FROM TABLE players;"],
+  ["Ranges of players with replicas", "SELECT range_id, lease_holder, lease_holder_locality, voting_replicas, non_voting_replicas\nFROM [SHOW RANGES FROM TABLE players WITH DETAILS] ORDER BY start_key;"],
+  ["Leaseholders per node", "SELECT lease_holder, count(*) AS ranges FROM [SHOW RANGES FROM DATABASE farm WITH DETAILS] GROUP BY 1 ORDER BY 1;"],
+  ["Richest players", "SELECT p.username, p.home_region, w.coins FROM players p JOIN wallets w USING (player_id) ORDER BY w.coins DESC LIMIT 20;"],
+  ["Follower read of the leaderboard", "SELECT player_id, region, score FROM leaderboard AS OF SYSTEM TIME follower_read_timestamp() ORDER BY score DESC LIMIT 10;"],
+  ["Recent trades", "SELECT trade_id, seller_id, buyer_id, item_type_id, quantity, price, created_at FROM trades ORDER BY created_at DESC LIMIT 20;"],
+  ["Shared fields (stock)", "SELECT field_id, region, quantity_remaining, initial_quantity, epoch FROM shared_fields ORDER BY field_id LIMIT 20;"],
+  ["Golden Seed sales per field", "SELECT field_id, epoch, count(*) AS sold, sum(price) AS coins FROM field_purchases GROUP BY 1, 2 ORDER BY 1, 2 DESC LIMIT 20;"],
+  ["Cluster settings", "SHOW CLUSTER SETTING kv.closed_timestamp.target_duration;"],
+  ["Explain a local query", "EXPLAIN ANALYZE SELECT * FROM farm_plots WHERE owner_id = (SELECT player_id FROM players WHERE home_region = 'us-west' LIMIT 1);"],
+];
+$("#sql-examples").innerHTML += EXAMPLES.map((e,i) => `<option value="${i}">${esc(e[0])}</option>`).join("");
+$("#sql-examples").onchange = e => { if (e.target.value !== "") $("#sql-text").value = EXAMPLES[+e.target.value][1]; e.target.value = ""; };
+$("#sql-write").onchange = e => { if (e.target.checked && !confirm("Allow statements that change data or settings? Changes are real and affect the running cluster.")) e.target.checked = false; };
+$("#sql-text").onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); runSql(); } };
+$("#sql-run").onclick = runSql;
+function hist() { try { return JSON.parse(localStorage.getItem("fg-sql") || "[]"); } catch { return []; } }
+function renderHist() { const h = hist(); $("#sql-hist").innerHTML = h.length ? h.map((x,i) => `<button data-h="${i}"><span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.sql.replace(/\s+/g," "))}</span><span class="faint">${esc(x.region)}</span></button>`).join("") : `<div class="empty">no queries yet</div>`;
+  $$("[data-h]").forEach(b => b.onclick = () => { const x = hist()[+b.dataset.h]; $("#sql-text").value = x.sql; $("#sql-region").value = x.region; }); }
+async function runSql() {
+  const sql = $("#sql-text").value.trim(); if (!sql) return;
+  const region = $("#sql-region").value; $("#sql-run").disabled = true; $("#sql-meta").textContent = "Running…";
+  try {
+    const r = await api("/api/sql", {sql, region, allow_write: $("#sql-write").checked});
+    try { const h = hist().filter(x => x.sql !== sql); h.unshift({sql, region}); localStorage.setItem("fg-sql", JSON.stringify(h.slice(0, 40))); } catch {}
+    renderHist();
+    if (!r.ok) { $("#sql-meta").innerHTML = `Error after ${ms(r.ms)}`; $("#sql-out").innerHTML = `<div class="result bad"><pre>${esc(r.error)}</pre></div>`; return; }
+    $("#sql-meta").innerHTML = `${ms(r.ms)} · gateway ${rtag(r.region)}${r.gateway_node ? " node n" + r.gateway_node : ""}`;
+    $("#sql-out").innerHTML = r.results.map(res => res.columns.length ? `<div class="faint" style="font-size:12px;margin:8px 0 4px">${esc(res.status || "")} · ${res.rows.length}${res.truncated ? "+" : ""} rows</div>
+      <div class="tablewrap"><table><tr>${res.columns.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${res.rows.map(row => `<tr>${row.map(v => `<td class="${typeof v === "number" ? "num" : "mono"}">${v === null ? '<span class="faint">NULL</span>' : esc(typeof v === "object" ? JSON.stringify(v) : v)}</td>`).join("")}</tr>`).join("")}</table></div>`
+      : `<div class="result ok">${esc(res.status || "OK")}${res.rowcount >= 0 ? ` · ${res.rowcount} rows affected` : ""}</div>`).join("");
+  } catch (e) { $("#sql-meta").textContent = ""; toast(e.message, true); }
+  finally { $("#sql-run").disabled = false; pollLog(); }
+}
+renderHist();
+
+/* ---------- admin */
+onTab.admin = loadAdmin;
+async function loadAdmin() {
+  const s = await api("/api/admin/state").catch(e => (toast(e.message, true), null)); if (!s) return;
+  const settings = Object.entries(s.settings || {});
+  $("#ad-settings").innerHTML = settings.length ? `<tr><th>Setting</th><th>Value</th></tr>` + settings.map(([k,v]) => `<tr><td class="mono">${esc(k)}</td><td class="mono">${esc(v ?? "–")}</td></tr>`).join("") : `<tr><td class="empty">Cluster settings need CockroachDB.</td></tr>`;
+  const locs = Object.entries(s.localities || {});
+  $("#ad-locs").innerHTML = locs.length ? `<tr><th>Table</th><th>Locality</th></tr>` + locs.map(([k,v]) => `<tr><td class="mono">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : `<tr><td class="empty">Needs CockroachDB.</td></tr>`;
+  const cts = s.settings?.["kv.closed_timestamp.target_duration"]; $("#ad-cts-now").textContent = cts ? "Current: " + cts : "Needs CockroachDB.";
+  const lb = s.localities?.leaderboard || ""; const isG = /GLOBAL/i.test(lb);
+  $$("#ad-loc button").forEach(b => b.classList.toggle("on", lb ? (b.dataset.v === "global") === isG : false)); $("#ad-loc-now").textContent = lb ? "Current: " + lb : "Needs CockroachDB.";
+  const sg = (s.survival || "").toLowerCase(); $$("#ad-surv button").forEach(b => b.classList.toggle("on", b.dataset.v === sg)); $("#ad-surv-now").textContent = sg ? "Current: survive " + sg + " failure" : "Needs CockroachDB.";
+  $$("#ad-hb button").forEach(b => b.classList.toggle("on", (b.dataset.v === "on") === s.heartbeat_writer));
+  if (overview?.last_audit) showAudit(overview.last_audit.result);
+}
+function showAudit(a) {
+  const rows = [["Coins conserved", a.coins_conserved, a.coins_difference ? `difference ${fmt(a.coins_difference)}` : ""], ["Items conserved", a.items_conserved, Object.keys(a.item_differences || {}).length ? JSON.stringify(a.item_differences) : ""],
+    ["No negative inventory", !a.negative_inventory_rows, a.negative_inventory_rows || ""], ["No negative wallets", !a.negative_wallets, a.negative_wallets || ""],
+    ["No negative field stock", !a.negative_field_stock, a.negative_field_stock || ""], ["No field oversold", !a.fields_with_sales_mismatch, a.fields_with_sales_mismatch ? a.fields_with_sales_mismatch + " fields" : ""],
+    ["No duplicate trades", !a.duplicate_trades_per_request, a.duplicate_trades_per_request || ""], ["No orphan wallets", !a.wallets_without_player, a.wallets_without_player || ""]];
+  $("#ad-audit").innerHTML = `<div class="result ${a.passed ? "ok" : "bad"}"><b>${a.passed ? "All checks passed" : "Audit failed"}</b><table style="margin-top:6px">${rows.map(([k,ok,d]) => `<tr><td>${k}</td><td><span class="tag ${ok ? "ok" : "bad"}">${ok ? "ok" : "fail"}</span></td><td class="faint mono">${esc(d)}</td></tr>`).join("")}</table></div>`;
+}
+$$("[data-admin]").forEach(b => b.onclick = () => guard(b, async () => {
+  if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
+  const r = await api("/api/admin/" + b.dataset.admin, {});
+  if (b.dataset.admin === "audit") showAudit(r); else toast("Done"); pollLog(); pollOverview();
+}));
+$("#ad-restock").onclick = e => guard(e.target, async () => { await api("/api/admin/restock", {field_id: +$("#ad-field").value, quantity: +$("#ad-qty").value}); toast("Field restocked"); pollLog(); });
+$("#ad-cts-go").onclick = e => guard(e.target, async () => { await api("/api/admin/closed-timestamp", {seconds: +$("#ad-cts").value}); toast("Applied — follower reads will adjust within seconds"); loadAdmin(); pollLog(); });
+$$("#ad-loc button").forEach(b => b.onclick = () => guard(b, async () => { if (!confirm(`Change the leaderboard table to ${b.dataset.v === "global" ? "GLOBAL" : "REGIONAL BY TABLE in us-west"}?`)) return; await api("/api/admin/locality", {table: "leaderboard", locality: b.dataset.v}); toast("Locality changed"); loadAdmin(); pollLog(); }));
+$$("#ad-surv button").forEach(b => b.onclick = () => guard(b, async () => { if (!confirm(`Set SURVIVE ${b.dataset.v.toUpperCase()} FAILURE? Replicas will move for several minutes.`)) return; await api("/api/admin/survival", {goal: b.dataset.v}); toast("Survival goal changed"); loadAdmin(); pollLog(); }));
+$$("#ad-hb button").forEach(b => b.onclick = () => guard(b, async () => { await api("/api/admin/heartbeat", {enabled: b.dataset.v === "on"}); loadAdmin(); pollLog(); }));
+
+/* ---------- results */
+onTab.results = loadResults;
+async function loadResults() {
+  const fs = await api("/api/results").catch(() => []);
+  const dirs = [...new Set(fs.map(f => f.dir))];
+  $("#res-list").innerHTML = fs.length ? dirs.map(d => `<div class="faint" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;margin:8px 8px 2px">${esc(d)}</div>` +
+    fs.filter(f => f.dir === d).map(f => `<button data-file="${esc(f.dir)}/${esc(f.name)}" data-kind="${f.kind}"><span class="mono">${esc(f.name)}</span><span class="faint">${f.kind}</span></button>`).join("")).join("") : `<div class="empty">No results yet.</div>`;
+  $$("[data-file]").forEach(b => b.onclick = async () => {
+    $$("[data-file]").forEach(x => x.classList.toggle("on", x === b));
+    const url = "/api/results/" + b.dataset.file;
+    if (b.dataset.kind === "png") { $("#res-view").className = ""; $("#res-view").innerHTML = `<h3 class="mono" style="margin-bottom:10px">${esc(b.dataset.file)}</h3><img class="thumb" src="${url}">`; return; }
+    const d = await api(url).catch(e => ({text: e.message}));
+    $("#res-view").className = "";
+    $("#res-view").innerHTML = `<h3 class="mono" style="margin-bottom:10px">${esc(b.dataset.file)}</h3>` + (d.text !== undefined ? `<pre>${esc(d.text)}</pre>` : renderJson(d));
+  });
+}
+function renderJson(d) {
+  if (Array.isArray(d.rows) && d.rows.length && typeof d.rows[0] === "object") {
+    const keys = Object.keys(d.rows[0]).filter(k => typeof d.rows[0][k] !== "object");
+    return `<div class="tablewrap" style="margin-bottom:12px"><table><tr>${keys.map(k => `<th>${esc(k)}</th>`).join("")}</tr>${d.rows.map(r => `<tr>${keys.map(k => `<td class="${typeof r[k] === "number" ? "num" : ""}">${esc(typeof r[k] === "number" ? fmt(r[k], 2) : r[k])}</td>`).join("")}</tr>`).join("")}</table></div>` +
+      `<details><summary class="muted">Full JSON</summary><pre>${esc(JSON.stringify(d, null, 2).slice(0, 60000))}</pre></details>`;
+  }
+  const flat = Object.entries(d).filter(([k,v]) => v === null || typeof v !== "object");
+  return (flat.length ? `<div class="stats" style="margin-bottom:12px">${flat.map(([k,v]) => `<div><span>${esc(k)}</span><b>${esc(typeof v === "number" ? fmt(v, 2) : v)}</b></div>`).join("")}</div>` : "") +
+    `<pre>${esc(JSON.stringify(d, (k,v) => Array.isArray(v) && v.length > 60 ? `[${v.length} items]` : v, 2).slice(0, 60000))}</pre>`;
+}
+
+/* ---------- start */
+let saved; try { saved = localStorage.getItem("fg-tab"); } catch {}
+if (saved && $(`#nav button[data-tab="${saved}"]`)) $(`#nav button[data-tab="${saved}"]`).click();
+pollOverview(); pollLoad(); pollLog();
+setInterval(pollOverview, 2000);
+setInterval(() => { if (tab === "overview") pollLoad(); }, 1000);
+setInterval(() => { if (tab === "overview") pollLog(); }, 3000);
+</script>
+</body>
+</html>
