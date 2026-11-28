@@ -33,7 +33,8 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
-from farmgrid import audit, ops
+from dashboard.trace import TracedConn
+from farmgrid import audit, dupe, ops
 from farmgrid.config import REGIONS, ROOT, dialect, load_config, region_dsn
 from farmgrid.db import RetryLimit, run_txn
 
@@ -648,6 +649,206 @@ def seed_drop_job(job: dict, mode: str, buyers: int, stock: int, field_id: int):
         log("seed drop", f"failed: {job['error']}", False)
 
 
+# --------------------------------------------------------------------------- Dupe Attack job
+
+DUPE_PRICE = 25
+VICTIM_REGION = "us-west"   # the player whose last item (or last coins) is attacked
+
+
+def _row_state(pids, item_type_id):
+    """Strong read of each player's coins and stock of the test item."""
+    rows = q("SELECT p.player_id::TEXT AS pid, p.home_region::TEXT AS region, w.coins, "
+             "coalesce(i.quantity, 0) AS qty FROM players p JOIN wallets w ON w.player_id = p.player_id "
+             "LEFT JOIN inventory i ON i.player_id = p.player_id AND i.item_type_id = %s "
+             "WHERE p.player_id = ANY(%s)", (item_type_id, [uuid.UUID(p) for p in pids]))
+    return {r["pid"]: {"region": r["region"], "coins": r["coins"], "qty": r["qty"]} for r in rows}
+
+
+def dupe_job(job: dict, scenario: str, mode: str, n_att: int, window_ms: int, rounds: int):
+    """Send the same trade from n_att attackers in different regions at once, `rounds` times.
+
+    item scenario:  victim = seller in us-west with exactly 1 item; attackers are buyers.
+    coins scenario: victim = buyer in us-west with coins for exactly 1 purchase; attackers are sellers.
+    Each round uses its own victim, so rounds don't interfere (and stale mode needs one wait only).
+    """
+    conns = []
+    try:
+        job["phase"] = "preparing"
+        item = q("SELECT item_type_id, name FROM item_catalog WHERE item_type_id <> 0 AND kind <> 'seed' "
+                 "ORDER BY item_type_id LIMIT 1", one=True)
+        item_type_id = item["item_type_id"]
+        att_regions = [r for r in REGIONS if r != VICTIM_REGION] + [VICTIM_REGION]
+        att_regions = [att_regions[k % len(att_regions)] for k in range(n_att)]
+        by_region = {r: [x["pid"] for x in q(
+            "SELECT player_id::TEXT AS pid FROM players WHERE home_region = %s ORDER BY player_id DESC LIMIT %s",
+            (r, n_att))] for r in set(att_regions)}
+        attackers = []
+        used = collections.Counter()
+        for k, r in enumerate(att_regions):
+            attackers.append({"actor": f"A{k + 1}", "region": r, "pid": by_region[r][used[r]]})
+            used[r] += 1
+        victims = [x["pid"] for x in q(
+            "SELECT player_id::TEXT AS pid FROM players WHERE home_region = %s ORDER BY player_id "
+            "LIMIT %s OFFSET 100", (VICTIM_REGION, rounds))]
+        if len(victims) < rounds or any(len(v) < used[r] for r, v in by_region.items()):
+            raise RuntimeError("not enough players loaded for this many attackers/rounds")
+        victim_ids = [uuid.UUID(p) for p in victims]
+        att_ids = [uuid.UUID(a["pid"]) for a in attackers]
+
+        # Setup: the victim gets exactly one unit of the scarce resource, attackers get plenty.
+        if scenario == "item":
+            q("INSERT INTO inventory (player_id, item_type_id, region, quantity) "
+              "SELECT player_id, %s, home_region, 1 FROM players WHERE player_id = ANY(%s) "
+              "ON CONFLICT (player_id, item_type_id) DO UPDATE SET quantity = 1", (item_type_id, victim_ids))
+            q("UPDATE wallets SET coins = greatest(coins, 100000) WHERE player_id = ANY(%s)", (att_ids,))
+        else:
+            q("UPDATE wallets SET coins = %s WHERE player_id = ANY(%s)", (DUPE_PRICE, victim_ids))
+            q("INSERT INTO inventory (player_id, item_type_id, region, quantity) "
+              "SELECT player_id, %s, home_region, 1000 FROM players WHERE player_id = ANY(%s) "
+              "ON CONFLICT (player_id, item_type_id) DO UPDATE SET quantity = greatest(inventory.quantity, 1000)",
+              (item_type_id, att_ids))
+        with pool(REGIONS[0]).connection() as c:
+            audit.rebaseline(c)
+        job["setup"] = {"item_type_id": item_type_id, "item": item["name"], "price": DUPE_PRICE,
+                        "victims": len(victims)}
+        job["attackers"] = [{"actor": a["actor"], "region": a["region"], "player": a["pid"]} for a in attackers]
+
+        if mode == "stale":
+            # Wait until the local replicas have caught up with the setup, otherwise a follower
+            # read would still see the values from before it.
+            # Wait on time, not on values: the same players are reused across runs, so a value
+            # check can pass on an older identical value (25 -> 50 -> 25) while the follower
+            # read a moment later still returns the in-between one. Once follower_read_timestamp()
+            # is past the setup's commit time, every follower read includes the whole setup.
+            job["phase"] = "waiting_replicas"
+            setup_done = q("SELECT now() AS t", one=True)["t"]
+            deadline = time.time() + 20
+            while any(q("SELECT follower_read_timestamp() <= %s AS behind", (setup_done,), region=r,
+                        one=True)["behind"] for r in REGIONS):
+                if time.time() > deadline:
+                    raise RuntimeError("follower reads did not catch up within 20 s")
+                time.sleep(0.5)
+
+        for a in attackers:
+            c = psycopg.connect(region_dsn(a["region"]), autocommit=True, row_factory=dict_row, connect_timeout=5,
+                                application_name=f"dashboard-dupe-{mode}")
+            c.execute("SET statement_timeout = '20s'")
+            conns.append(c)
+            gw = gateway_node(c)
+            a["gateway_node"] = gw
+            job["attackers"][len(conns) - 1]["gateway_node"] = gw
+
+        def players_for(victim, a):
+            """(seller, seller_region, buyer, buyer_region) for attacker a in this round."""
+            if scenario == "item":
+                return victim, VICTIM_REGION, a["pid"], a["region"]
+            return a["pid"], a["region"], victim, VICTIM_REGION
+
+        job["phase"] = "attacking"
+        per_round = []
+        lats = []
+        for rnd in range(rounds):
+            job["round"] = rnd + 1
+            victim = victims[rnd]
+            involved = [victim] + [a["pid"] for a in attackers]
+            if rnd == 0:
+                job["snapshot_before"] = _row_state(involved, item_type_id)
+            reqs = [str(uuid.uuid4()) for _ in attackers]   # double spend: a different trade per attacker
+            t0 = [None]
+            barrier = threading.Barrier(len(attackers), action=lambda: t0.__setitem__(0, time.perf_counter()))
+            outcomes = [None] * len(attackers)
+            sink = job["trace"] if rnd == 0 else None
+
+            def worker(k):
+                a = attackers[k]
+                seller, s_reg, buyer, b_reg = players_for(victim, a)
+                tc = TracedConn(conns[k], sink, a["actor"], t0)
+                attempts = [0]      # counted here so rejected attackers report their retries too
+
+                def attempt(cn):
+                    attempts[0] += 1
+                    return dupe.attack_trade(cn, mode, reqs[k], seller, s_reg, buyer, b_reg, item_type_id,
+                                             DUPE_PRICE, window_ms / 1000, stale)
+                barrier.wait()
+                start = time.perf_counter()
+                try:
+                    stale = dupe.stale_read(tc, seller, buyer, item_type_id) if mode == "stale" else None
+                    res, _ = run_txn(tc, attempt, isolation=dupe.ISOLATION[mode])
+                    outcomes[k] = {"actor": a["actor"], "outcome": "replayed" if res.get("replayed") else "committed"}
+                except ops.GameError as e:
+                    outcomes[k] = {"actor": a["actor"], "outcome": "rejected", "detail": e.code}
+                except psycopg.errors.UniqueViolation:
+                    outcomes[k] = {"actor": a["actor"], "outcome": "rejected", "detail": "duplicate request_id"}
+                except RetryLimit:
+                    outcomes[k] = {"actor": a["actor"], "outcome": "gave_up"}
+                except Exception as e:
+                    outcomes[k] = {"actor": a["actor"], "outcome": "error", "detail": type(e).__name__}
+                    job["errors"].append(f"{a['actor']}: {str(e).splitlines()[0][:160]}")
+                outcomes[k]["ms"] = round((time.perf_counter() - start) * 1000, 1)
+                outcomes[k]["retries"] = max(0, attempts[0] - 1)
+
+            threads = [threading.Thread(target=worker, args=(k,), daemon=True) for k in range(len(attackers))]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            committed = sum(1 for o in outcomes if o["outcome"] == "committed")
+            db_trades = q("SELECT count(*) AS n FROM trades WHERE request_id = ANY(%s)",
+                          ([uuid.UUID(r) for r in set(reqs)],), one=True)["n"]
+            per_round.append({"round": rnd + 1, "committed": committed, "db_trades": db_trades,
+                              "duplicates": max(0, db_trades - 1), "outcomes": outcomes})
+            lats += [o["ms"] for o in outcomes if o["outcome"] == "committed"]
+            if rnd == 0:
+                job["snapshot_after"] = _row_state(involved, item_type_id)
+                job["first_round"] = per_round[0]
+            job["progress"] = {"rounds_done": rnd + 1, "duplicates": sum(r["duplicates"] for r in per_round)}
+
+        job["phase"] = "checking"
+        with pool(REGIONS[0]).connection() as c:
+            aud = jsonable(audit.run_audit(c))
+        state["last_audit"] = {"t": time.time(), "result": aud}
+        cleaned = False
+        if not aud["passed"]:
+            # The unsafe modes broke conservation on purpose; store a new baseline so the
+            # next audit and experiment start clean (the failed audit is kept in the result).
+            with pool(REGIONS[0]).connection() as c:
+                audit.rebaseline(c)
+            cleaned = True
+        all_out = [o for r in per_round for o in r["outcomes"]]
+        dupes = sum(r["duplicates"] for r in per_round)
+        lats.sort()
+        job["result"] = {
+            "scenario": scenario, "mode": mode, "attackers": len(attackers),
+            "window_ms": window_ms, "rounds": rounds,
+            "duplicates": dupes, "rounds_with_duplicates": sum(1 for r in per_round if r["duplicates"]),
+            "committed": sum(1 for o in all_out if o["outcome"] == "committed"),
+            "replayed": sum(1 for o in all_out if o["outcome"] == "replayed"),
+            "rejected": sum(1 for o in all_out if o["outcome"] == "rejected"),
+            "gave_up": sum(1 for o in all_out if o["outcome"] == "gave_up"),
+            "errors": sum(1 for o in all_out if o["outcome"] == "error"),
+            "retries": sum(o["retries"] for o in all_out),
+            "p50_ms": lats[len(lats) // 2] if lats else None,
+            "items_created": dupes if scenario == "item" else 0,
+            "coins_created": dupes * DUPE_PRICE if scenario == "coins" else 0,
+            "audit": aud, "audit_passed": aud["passed"], "cleaned_up": cleaned,
+            "per_round": [{k: v for k, v in r.items() if k != "outcomes"} for r in per_round],
+        }
+        job["phase"] = "done"
+        log("dupe attack", f"{mode}, {scenario}, {len(attackers)} attackers × {rounds} rounds: "
+                           f"{dupes} duplicates, audit {'passed' if aud['passed'] else 'FAILED (baseline reset)'}",
+            dupes == 0)
+    except Exception as e:
+        job["phase"] = "failed"
+        job["error"] = str(e).splitlines()[0]
+        log("dupe attack", f"failed: {job['error']}", False)
+    finally:
+        for c in conns:
+            try:
+                c.close()
+            except Exception:
+                pass
+
+
 # --------------------------------------------------------------------------- local docker controls
 
 class LocalDocker:
@@ -967,22 +1168,53 @@ class SeedBody(BaseModel):
     field_id: int = 1
 
 
+def experiment_running():
+    """Experiments rebaseline the audit, so only one runs at a time."""
+    busy = next((j for j in jobs.values() if j["phase"] not in ("done", "failed")), None)
+    if busy:
+        raise HTTPException(409, f"another experiment is still running ({busy.get('kind', 'experiment')})")
+
+
 @app.post("/api/exp/seed-drop")
 def seed_drop(b: SeedBody):
-    if any(j["phase"] in ("preparing", "buying", "checking") for j in jobs.values()):
-        raise HTTPException(409, "a Golden Seed Drop is already running")
+    experiment_running()
     jid = uuid.uuid4().hex[:8]
-    jobs[jid] = {"id": jid, "phase": "queued", "bought": 0, "retries": 0, "errors": [], "params": b.model_dump(),
-                 "t": time.time()}
+    jobs[jid] = {"id": jid, "kind": "seed-drop", "phase": "queued", "bought": 0, "retries": 0, "errors": [],
+                 "params": b.model_dump(), "t": time.time()}
     threading.Thread(target=seed_drop_job, args=(jobs[jid], b.mode, b.buyers, b.stock, b.field_id),
                      daemon=True).start()
     log("seed drop", f"started: {b.mode}, {b.buyers} buyers, {b.stock} seeds, field {b.field_id}")
     return jobs[jid]
 
 
+class DupeBody(BaseModel):
+    scenario: str = Field("item", pattern="^(item|coins)$")
+    mode: str = Field("naive", pattern="^(naive|stale|serializable|for_update|reference)$")
+    attackers: int = Field(2, ge=2, le=6)
+    window_ms: int = Field(100, ge=0, le=500)
+    rounds: int = Field(1, ge=1, le=50)
+
+
+@app.post("/api/exp/dupe")
+def dupe_attack(b: DupeBody):
+    if b.mode == "stale" and not CRDB:
+        raise HTTPException(400, "Stale mode needs follower reads (CockroachDB).")
+    experiment_running()
+    jid = uuid.uuid4().hex[:8]
+    jobs[jid] = {"id": jid, "kind": "dupe", "phase": "queued", "params": b.model_dump(), "t": time.time(),
+                 "trace": [], "errors": [], "round": 0}
+    threading.Thread(target=dupe_job, args=(jobs[jid], b.scenario, b.mode, b.attackers, b.window_ms,
+                                            b.rounds), daemon=True).start()
+    log("dupe attack", f"started: {b.mode}, {b.scenario}, {b.attackers} attackers, "
+                       f"{b.window_ms} ms window, {b.rounds} rounds")
+    return {k: v for k, v in jobs[jid].items() if k != "trace"}
+
+
 @app.get("/api/exp/jobs")
-def list_jobs():
-    return sorted(jobs.values(), key=lambda j: -j["t"])[:20]
+def list_jobs(kind: str | None = None):
+    js = [j for j in jobs.values() if kind is None or j.get("kind") == kind]
+    # the list view leaves out the (large) SQL traces; fetch one job for its trace
+    return [{k: v for k, v in j.items() if k != "trace"} for j in sorted(js, key=lambda j: -j["t"])[:20]]
 
 
 @app.get("/api/exp/jobs/{jid}")

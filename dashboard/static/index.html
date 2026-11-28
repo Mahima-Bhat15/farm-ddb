@@ -137,6 +137,39 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);
 .files button{display:flex;justify-content:space-between;gap:8px;text-align:left;background:none;border:0;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:12.5px}
 .files button:hover,.files button.on{background:var(--panel-2)}
 .hide{display:none!important}
+/* experiments: methodology picker + controls | output */
+.ex-head{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}
+.ex-head select{min-width:260px}
+.ex-head .ex-desc{flex:1 1 320px;color:var(--muted);font-size:12.5px;margin:0}
+.ex-layout{display:grid;grid-template-columns:minmax(320px,2fr) minmax(0,3fr);gap:14px;align-items:start}
+@media (max-width:1100px){.ex-layout{grid-template-columns:minmax(0,1fr)}.ex-head select{min-width:0;width:100%}}
+.ex-left,.ex-right{display:grid;gap:14px;min-width:0}
+.subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:-4px 0 12px}
+.subtabs button{background:none;border:0;border-bottom:2px solid transparent;padding:6px 10px;cursor:pointer;color:var(--muted);font-weight:550;font-size:12.5px}
+.subtabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
+.opt{display:flex;flex-direction:column;gap:4px}
+.opt label{display:flex;gap:8px;align-items:flex-start;padding:7px 9px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:12.5px}
+.opt label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.opt input{margin-top:2px}
+.opt b{font-weight:600}
+.opt small{display:block;color:var(--muted)}
+.explain{font-size:12.5px;color:var(--muted);line-height:1.5}
+.explain b{color:var(--ink)}
+.lanes{overflow:auto;max-height:620px;border:1px solid var(--line);border-radius:8px}
+.lanes table{table-layout:fixed;min-width:560px}
+.lanes th{border-top:3px solid var(--rc,var(--line))}
+.lanes th.t,.lanes td.t{width:62px;color:var(--faint);font-variant-numeric:tabular-nums;font-size:11.5px}
+.lanes td{border-left:1px solid var(--line);padding:5px 7px}
+.lanes td.t{border-left:0}
+.ev{border-left:3px solid var(--rc);padding:2px 0 2px 7px;font-size:12px;min-width:0}
+.ev .k{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-right:6px}
+.ev .k.begin{color:var(--muted)} .ev .k.commit{color:var(--ok)} .ev .k.rollback{color:var(--bad)} .ev .k.pause{color:var(--warn)} .ev .k.sql{color:var(--strong)}
+.ev code{display:block;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;word-break:break-word;color:var(--ink)}
+.ev .p{font-family:var(--mono);font-size:11px;color:var(--faint);word-break:break-all}
+.ev .out{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:2px;word-break:break-word}
+.ev .out.bad{color:var(--bad)}
+.verdict{font-size:15px;font-weight:650;margin-bottom:6px}
+.delta-up{color:var(--bad);font-weight:600} .delta-down{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -281,38 +314,165 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);
 
 <!-- ============================== EXPERIMENTS -->
 <section class="tab" id="tab-experiments">
-  <div class="grid g2">
-    <div class="card">
-      <h3>Golden Seed Drop</h3><p class="sub">Many buyers from all three regions race for one field until it sells out. Checks for overselling and runs the audit afterwards.</p>
-      <div class="row">
-        <label class="field">Strategy<select id="sd-mode">
-          <option value="pessimistic">pessimistic (FOR UPDATE)</option><option value="serializable">serializable + retry</option>
-          <option value="optimistic">optimistic (version check)</option><option value="unsafe">unsafe (teaching demo: lost update)</option></select></label>
-        <label class="field">Buyers<input type="number" id="sd-buyers" value="16" min="1" max="64"></label>
-        <label class="field">Seeds<input type="number" id="sd-stock" value="100" min="1" max="2000"></label>
-        <label class="field">Field<input type="number" id="sd-field" value="1" min="1"></label>
-        <button class="btn primary" id="sd-run" style="align-self:end">Run</button>
+  <div class="card ex-head">
+    <label class="field">Methodology<select id="ex-method"></select></label>
+    <label class="field">Experiment<select id="ex-pick"></select></label>
+    <p class="ex-desc" id="ex-desc"></p>
+  </div>
+
+  <div class="ex-layout">
+    <!-- left column: controls -->
+    <div class="ex-left">
+
+      <!-- 3.1 data placement -->
+      <div class="card" data-exp="placement">
+        <h3>Where the data lives</h3><p class="sub">Per-player tables are <b>REGIONAL BY ROW</b>: every row is stored in its owner's home region, and each region is its own partition. <span class="mono">item_catalog</span> is GLOBAL; the leaderboard lives in us-west.</p>
+        <div class="explain">Look for: each table's rows split roughly 40 / 35 / 25 across us-west / us-east / eu-west (the players' home regions), and one partition of <span class="mono">players</span> per region.</div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="x-tbl-refresh">Refresh</button></div>
       </div>
-      <div id="sd-live" style="margin-top:12px" class="hide">
-        <div class="row" style="justify-content:space-between;font-size:12.5px;margin-bottom:5px"><span id="sd-phase"></span><span id="sd-count" class="muted"></span></div>
-        <div class="progress"><i id="sd-bar" style="width:0"></i></div>
+
+      <!-- 3.2 replication -->
+      <div class="card" data-exp="replicas">
+        <h3>Replica placement</h3><p class="sub">Every range keeps 3 voting replicas in its home region and 1 read-only (non-voting) replica in each other region, so 5 copies in total.</p>
+        <div class="explain">Look for: <b>voters all in one region</b> close to the total number of ranges (quorum stays local, so writes are fast but a whole-region outage stops those rows), and read-only replicas on every node (these serve follower reads). Then go to <b>3.4 Failures</b> and kill a node to see the copies take over.</div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="x-pl-refresh">Inspect ranges</button></div>
       </div>
-      <div id="sd-result"></div>
-    </div>
-    <div class="card">
-      <h3>Strategy comparison</h3><p class="sub">p99 purchase latency for every run so far in this session. The dashed line is the 1,000 ms purchase budget.</p>
-      <svg class="chart" id="c-sd" style="height:220px"></svg><div class="legend" id="l-sd"></div>
-      <div class="tablewrap" style="margin-top:10px;max-height:220px"><table id="sd-runs"></table></div>
+
+      <!-- 3.3 dupe attack -->
+      <div class="card" data-exp="dupe">
+        <h3>Dupe attack</h3><p class="sub">Several attackers send a trade for the <b>same last item</b> (or the same last coins) at the same moment, each through a different region's gateway. A correct system lets exactly one through; every extra success is a duplicate.</p>
+        <div class="field">What is duplicated
+          <div class="grid g2" id="du-scenario" style="gap:6px">
+            <div class="opt"><label><input type="radio" name="du-scenario" value="item" checked><span><b>Item</b><small>Seller in us-west has 1 item; buyers in other regions all buy it.</small></span></label></div>
+            <div class="opt"><label><input type="radio" name="du-scenario" value="coins"><span><b>Coins</b><small>Buyer in us-west has coins for 1 purchase and buys from several sellers.</small></span></label></div>
+          </div>
+        </div>
+        <div class="field" style="margin-top:10px">Strategy
+          <div class="opt" id="du-mode">
+            <label><input type="radio" name="du-mode" value="naive" checked><span><b>Naive read-then-write</b> <span class="tag bad">unsafe</span><small>READ COMMITTED: read the stock, wait, write back "stock − 1" as a number.</small></span></label>
+            <label><input type="radio" name="du-mode" value="stale"><span><b>Stale local read</b> <span class="tag bad">unsafe</span><small>Check the item on the local replica (follower read), then write. How a per-region copy behaves.</small></span></label>
+            <label><input type="radio" name="du-mode" value="serializable"><span><b>Serializable + retry</b><small>Same read-then-write at SERIALIZABLE; conflicts abort with 40001 and are retried.</small></span></label>
+            <label><input type="radio" name="du-mode" value="for_update"><span><b>SELECT … FOR UPDATE</b><small>Lock the row first (at READ COMMITTED); the other attackers wait.</small></span></label>
+            <label><input type="radio" name="du-mode" value="reference"><span><b>Production trade()</b><small>The real code path: conditional decrement + idempotency key.</small></span></label>
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label class="field">Attackers<input type="number" id="du-n" value="2" min="2" max="6"></label>
+          <label class="field">Race window (ms)<input type="number" id="du-window" value="100" min="0" max="500"></label>
+          <label class="field">Rounds<input type="number" id="du-rounds" value="1" min="1" max="50"></label>
+          <button class="btn primary" id="du-run" style="align-self:end">Run attack</button>
+        </div>
+        <div class="faint" style="font-size:12px;margin-top:6px">The race window is a pause between the check and the write, so the attackers reliably overlap. Only round 1 is traced; every round is counted.</div>
+        <div id="du-live" style="margin-top:12px" class="hide">
+          <div class="row" style="justify-content:space-between;font-size:12.5px;margin-bottom:5px"><span id="du-phase"></span><span id="du-count" class="muted"></span></div>
+          <div class="progress"><i id="du-bar" style="width:0"></i></div>
+        </div>
+        <div class="explain" id="du-explain" style="margin-top:12px"></div>
+      </div>
+
+      <!-- 3.3 Golden Seed Drop -->
+      <div class="card" data-exp="seed">
+        <h3>Golden Seed Drop</h3><p class="sub">Many buyers from all three regions race for one field until it sells out. Checks for overselling and runs the audit afterwards.</p>
+        <div class="row">
+          <label class="field">Strategy<select id="sd-mode">
+            <option value="pessimistic">pessimistic (FOR UPDATE)</option><option value="serializable">serializable + retry</option>
+            <option value="optimistic">optimistic (version check)</option><option value="unsafe">unsafe (teaching demo: lost update)</option></select></label>
+          <label class="field">Buyers<input type="number" id="sd-buyers" value="16" min="1" max="64"></label>
+          <label class="field">Seeds<input type="number" id="sd-stock" value="100" min="1" max="2000"></label>
+          <label class="field">Field<input type="number" id="sd-field" value="1" min="1"></label>
+          <button class="btn primary" id="sd-run" style="align-self:end">Run</button>
+        </div>
+        <div id="sd-live" style="margin-top:12px" class="hide">
+          <div class="row" style="justify-content:space-between;font-size:12.5px;margin-bottom:5px"><span id="sd-phase"></span><span id="sd-count" class="muted"></span></div>
+          <div class="progress"><i id="sd-bar" style="width:0"></i></div>
+        </div>
+        <div id="sd-result"></div>
+      </div>
+
+      <!-- 3.3 strong vs follower -->
+      <div class="card" data-exp="reads">
+        <h3>Strong vs follower reads</h3><p class="sub">Read the leaderboard 20 times each way from one region and compare latency and freshness.</p>
+        <div class="row"><select id="rc-region"></select><button class="btn primary" id="rc-go">Compare</button></div>
+        <div class="explain" style="margin-top:10px">A strong read goes to the leaseholder in us-west. A follower read (<span class="mono">AS OF SYSTEM TIME follower_read_timestamp()</span>) is answered by the nearest replica, a few seconds in the past. Add delay between regions in <b>3.4 Failures</b> to see the gap grow.</div>
+      </div>
+
+      <!-- 3.3 query plans -->
+      <div class="card" data-exp="plans">
+        <h3>Query plans</h3><p class="sub">EXPLAIN ANALYZE shows which nodes and regions a query touches.</p>
+        <div class="opt">
+          <button class="btn" data-xexplain="local">Local: one player's farm</button>
+          <button class="btn" data-xexplain="cross">Cross-region: richest per region</button>
+          <button class="btn" data-xexplain="follower">Follower read: leaderboard</button>
+        </div>
+        <div class="explain" style="margin-top:10px">Look for <b>regions</b> and <b>KV rows read</b> in the plan: the local query stays in one region, the cross-region one fans out to all three, and the follower read says <span class="mono">used follower read</span>.</div>
+      </div>
+
+      <!-- 3.4 failures -->
+      <div class="card" data-exp="faults">
+        <h3>Failures &amp; distance</h3><p class="sub">Kill a node or add delay between regions. Start simulated players on the Overview tab first so there is traffic to disrupt.</p>
+        <div id="faults"></div>
+      </div>
     </div>
 
-    <div class="card">
-      <h3>Strong vs follower reads</h3><p class="sub">Read the leaderboard 20 times each way from one region and compare latency and freshness.</p>
-      <div class="row"><select id="rc-region"></select><button class="btn primary" id="rc-go">Compare</button></div>
-      <div id="rc-result"></div>
-    </div>
-    <div class="card">
-      <h3>Failures &amp; distance</h3><p class="sub">Kill a node or add delay between regions, then watch the Overview charts.</p>
-      <div id="faults"></div>
+    <!-- right column: output -->
+    <div class="ex-right">
+      <div class="card" data-exp="placement">
+        <div class="card-h"><div><h3>Tables</h3><p class="sub">Locality and how each table's rows split across home regions.</p></div></div>
+        <div class="tablewrap" style="max-height:none"><table id="x-tbl"></table></div>
+      </div>
+      <div class="card" data-exp="placement">
+        <h3>Partitions of players</h3><p class="sub">One partition per region (REGIONAL BY ROW).</p>
+        <div class="tablewrap"><table id="x-parts"></table></div>
+      </div>
+
+      <div class="card" data-exp="replicas">
+        <h3>Ranges and replicas</h3><p class="sub">Voting replicas, read-only replicas and leaseholders, per node and per table.</p>
+        <div id="x-pl-summary"><div class="empty">Press Inspect ranges.</div></div>
+        <div class="grid g2" style="margin-top:12px">
+          <div><div class="muted" style="font-size:12px;margin-bottom:6px">Per node</div><div class="tablewrap"><table id="x-pl-nodes"></table></div></div>
+          <div><div class="muted" style="font-size:12px;margin-bottom:6px">Per table</div><div class="tablewrap"><table id="x-pl-tables"></table></div></div>
+        </div>
+      </div>
+
+      <div class="card" data-exp="dupe">
+        <div class="subtabs" id="du-sub">
+          <button data-sub="result" class="on">Result</button><button data-sub="trace">SQL trace</button><button data-sub="state">Database state</button>
+        </div>
+        <div data-pane="result"><div id="du-result"><div class="empty">Run an attack to see how many duplicates it produced.</div></div></div>
+        <div data-pane="trace" class="hide"><div id="du-trace"><div class="empty">Every statement of round 1 appears here, one column per attacker.</div></div></div>
+        <div data-pane="state" class="hide"><div id="du-state"><div class="empty">Rows before and after round 1, and the audit.</div></div></div>
+      </div>
+      <div class="card" data-exp="dupe">
+        <h3>Runs so far</h3><p class="sub">Duplicates each strategy allowed, in this session.</p>
+        <div class="tablewrap" style="max-height:260px"><table id="du-runs"></table></div>
+      </div>
+
+      <div class="card" data-exp="seed">
+        <h3>Strategy comparison</h3><p class="sub">p99 purchase latency for every run so far in this session. The dashed line is the 1,000 ms purchase budget.</p>
+        <svg class="chart" id="c-sd" style="height:220px"></svg><div class="legend" id="l-sd"></div>
+        <div class="tablewrap" style="margin-top:10px;max-height:220px"><table id="sd-runs"></table></div>
+      </div>
+
+      <div class="card" data-exp="reads">
+        <h3>Result</h3>
+        <div id="rc-result"><div class="empty">Pick a region and press Compare.</div></div>
+      </div>
+
+      <div class="card" data-exp="plans">
+        <h3>Plan</h3>
+        <div class="tablewrap" style="max-height:560px;padding:10px"><pre id="x-plan" class="faint">Choose a query.</pre></div>
+      </div>
+
+      <div class="card" data-exp="faults">
+        <h3>Read latency by region, live</h3><p class="sub">Strong (solid) and follower (dashed) reads from each region's gateway, sampled every 2 s.</p>
+        <svg class="chart" id="c-ex-reads"></svg><div class="legend" id="l-ex-reads"></div>
+        <div class="stats" id="x-nodes" style="margin-top:10px"></div>
+      </div>
+      <div class="card" data-exp="faults">
+        <div class="card-h"><div><h3>Nothing lost, nothing duplicated</h3><p class="sub">Run the invariant audit after a failure: coins and items must be conserved.</p></div>
+          <button class="btn small" id="x-audit-go">Run audit</button></div>
+        <div id="x-audit"><div class="empty">Not run yet.</div></div>
+      </div>
     </div>
   </div>
 </section>
@@ -494,6 +654,7 @@ async function pollOverview() {
     const [o, m] = await Promise.all([api("/api/overview"), api("/api/metrics?since=" + lastT)]);
     overview = o; samples = samples.concat(m.samples).slice(-300); if (samples.length) lastT = samples.at(-1).t;
     renderHeader(o); if (tab === "overview") renderOverview(o);
+    if (tab === "experiments" && curExp === "faults") renderFaultView(o);
   } catch (e) { $("#p-db").innerHTML = `<span class="dot bad"></span><b>dashboard offline</b>`; }
 }
 function renderHeader(o) {
@@ -573,34 +734,35 @@ async function pollLog() {
 
 /* ---------- cluster */
 onTab.cluster = () => { loadTables(); loadPlacement(); loadParts(); };
-async function loadTables() {
+async function loadTables(sel = "#tbl") {
   const t = await api("/api/tables").catch(e => (toast(e.message, true), []));
-  $("#tbl").innerHTML = `<tr><th>Table</th><th>Locality</th><th class="num">Rows</th><th>Split by home region</th></tr>` + t.map(x => {
+  $(sel).innerHTML = `<tr><th>Table</th><th>Locality</th><th class="num">Rows</th><th>Split by home region</th></tr>` + t.map(x => {
     const tot = Object.values(x.by_region).reduce((a,b) => a+b, 0);
     const split = tot ? `<div class="row" style="gap:8px;flex-wrap:nowrap"><div class="split" style="flex:1">${REGIONS.map(r => `<i style="width:${100*(x.by_region[r]||0)/tot}%;background:${RCOL[r]}"></i>`).join("")}</div>
       <span class="faint" style="font-size:11.5px;white-space:nowrap">${REGIONS.map(r => Math.round(100*(x.by_region[r]||0)/tot) + "%").join(" / ")}</span></div>` : `<span class="faint">–</span>`;
     return `<tr><td class="mono">${esc(x.table)}</td><td>${esc(x.locality)}</td><td class="num">${fmt(x.rows)}</td><td>${split}</td></tr>`; }).join("");
 }
-async function loadPlacement(refresh) {
-  $("#pl-summary").innerHTML = `<div class="faint">Inspecting ranges…</div>`;
+async function loadPlacement(refresh, P = "pl") {
+  const $p = id => $(`#${P}-${id}`);
+  $p("summary").innerHTML = `<div class="faint">Inspecting ranges…</div>`;
   const p = await api("/api/placement" + (refresh ? "?refresh=true" : "")).catch(e => ({note: e.message, tables: [], nodes: {}}));
-  if (p.note) { $("#pl-summary").innerHTML = `<div class="note">${esc(p.note)}</div>`; $("#pl-nodes").innerHTML = $("#pl-tables").innerHTML = ""; return; }
+  if (p.note) { $p("summary").innerHTML = `<div class="note">${esc(p.note)}</div>`; $p("nodes").innerHTML = $p("tables").innerHTML = ""; return; }
   const all = p.tables.filter(t => !t.error), ranges = all.reduce((a,t) => a + t.ranges, 0), single = all.reduce((a,t) => a + t.single_region_voters, 0);
-  $("#pl-summary").innerHTML = `<div class="grid g3"><div class="card kpi" style="box-shadow:none"><div class="k">Ranges inspected</div><div class="v">${fmt(ranges)}</div></div>
+  $p("summary").innerHTML = `<div class="grid g3"><div class="card kpi" style="box-shadow:none"><div class="k">Ranges inspected</div><div class="v">${fmt(ranges)}</div></div>
     <div class="card kpi" style="box-shadow:none"><div class="k">Voters all in one region</div><div class="v">${fmt(single)}<small>/ ${fmt(ranges)}</small></div><div class="n">quorum stays inside the home region</div></div>
     <div class="card kpi" style="box-shadow:none"><div class="k">Tables</div><div class="v">${all.length}</div></div></div>`;
   const nodes = Object.keys(p.nodes).sort((a,b) => a-b);
-  $("#pl-nodes").innerHTML = `<tr><th>Node</th><th>Region</th><th class="num">Voters</th><th class="num">Read-only</th><th class="num">Leases</th></tr>` +
+  $p("nodes").innerHTML = `<tr><th>Node</th><th>Region</th><th class="num">Voters</th><th class="num">Read-only</th><th class="num">Leases</th></tr>` +
     nodes.map(n => { const v = p.nodes[n]; return `<tr><td>n${n}</td><td>${rtag(p.node_region[n])}</td><td class="num">${fmt(v.voters||0)}</td><td class="num">${fmt(v.non_voters||0)}</td><td class="num">${fmt(v.leases||0)}</td></tr>`; }).join("");
-  $("#pl-tables").innerHTML = `<tr><th>Table</th><th class="num">Ranges</th><th>Replica layout</th></tr>` + p.tables.map(t => t.error ? `<tr><td class="mono">${esc(t.table)}</td><td colspan="2" class="faint">${esc(t.error)}</td></tr>` :
+  $p("tables").innerHTML = `<tr><th>Table</th><th class="num">Ranges</th><th>Replica layout</th></tr>` + p.tables.map(t => t.error ? `<tr><td class="mono">${esc(t.table)}</td><td colspan="2" class="faint">${esc(t.error)}</td></tr>` :
     `<tr><td class="mono">${esc(t.table)}</td><td class="num">${t.ranges}</td><td>${Object.entries(t.layouts).map(([k,v]) => `<div>${v} × ${esc(k)}</div>`).join("")}</td></tr>`).join("");
 }
-async function loadParts() {
+async function loadParts(sel = "#parts") {
   const p = await api("/api/partitions?table=players").catch(() => ({rows: []}));
   const rows = p.rows || [];
-  $("#parts").innerHTML = rows.length ? `<tr><th>Partition</th><th>Index</th><th>Value</th></tr>` + rows.map(r => `<tr><td>${rtag(r.partition_name)}</td><td class="mono">${esc(r.index_name)}</td><td class="mono">${esc(r.partition_value)}</td></tr>`).join("") : `<tr><td class="empty">Partitions need CockroachDB.</td></tr>`;
+  $(sel).innerHTML = rows.length ? `<tr><th>Partition</th><th>Index</th><th>Value</th></tr>` + rows.map(r => `<tr><td>${rtag(r.partition_name)}</td><td class="mono">${esc(r.index_name)}</td><td class="mono">${esc(r.partition_value)}</td></tr>`).join("") : `<tr><td class="empty">Partitions need CockroachDB.</td></tr>`;
 }
-$("#tbl-refresh").onclick = loadTables;
+$("#tbl-refresh").onclick = () => loadTables();
 $("#pl-refresh").onclick = () => loadPlacement(true);
 $$("[data-explain]").forEach(b => b.onclick = () => guard(b, async () => {
   const r = await api("/api/explain?kind=" + b.dataset.explain);
@@ -677,7 +839,7 @@ async function readLb() {
 $("#lb-go").onclick = readLb;
 
 /* ---------- experiments */
-onTab.experiments = () => { loadJobs(); loadFaults(); };
+onTab.experiments = () => showExp();
 let sdTimer = null;
 $("#sd-run").onclick = e => guard(e.target, async () => {
   const mode = $("#sd-mode").value;
@@ -710,7 +872,7 @@ async function watchJob(id) {
   }
 }
 async function loadJobs() {
-  const js = (await api("/api/exp/jobs").catch(() => [])).filter(j => j.result).reverse();
+  const js = (await api("/api/exp/jobs?kind=seed-drop").catch(() => [])).filter(j => j.result).reverse();
   $("#sd-runs").innerHTML = js.length ? `<tr><th>Strategy</th><th class="num">Buyers</th><th class="num">p50</th><th class="num">p99</th><th class="num">Retries/buy</th><th class="num">Buys/s</th><th>Correct</th></tr>` +
     js.slice().reverse().map(j => { const r = j.result; return `<tr><td>${esc(r.mode)}</td><td class="num">${r.buyers}</td><td class="num">${ms(r.p50_ms)}</td><td class="num">${ms(r.p99_ms)}</td><td class="num">${fmt(r.retries_per_buy,2)}</td><td class="num">${fmt(r.throughput_per_s,1)}</td><td>${r.oversold || !r.audit_passed ? '<span class="tag bad">no</span>' : '<span class="tag ok">yes</span>'}</td></tr>`; }).join("")
     : `<tr><td class="empty">Run the Golden Seed Drop to compare strategies.</td></tr>`;
@@ -746,6 +908,182 @@ async function loadFaults() {
   $$("[data-start]").forEach(b => b.onclick = () => guard(b, async () => { await api("/api/admin/start-node", {service: b.dataset.start}); toast(b.dataset.start + " started"); loadFaults(); }));
   const net = async (b, v) => guard(b, async () => { const r = await api("/api/admin/netem", {delay_ms: v}); $("#netem-out").innerHTML = `<div class="result ok"><pre>${esc(r.applied.join("\n"))}</pre></div>`; toast(v ? `${v} ms added between regions` : "Delay removed"); });
   $("#netem-go").onclick = e => net(e.target, +$("#netem-ms").value); $("#netem-off").onclick = e => net(e.target, 0);
+}
+
+/* ---------- experiments: methodology picker */
+const METHODS = [
+  {id: "3.1", name: "3.1 Data partitioning / sharding", exps: [["placement", "Where the data lives"]],
+   desc: "Player-based partitioning: each player's rows live in their home region, so each region's players are served by that region's nodes."},
+  {id: "3.2", name: "3.2 Data replication", exps: [["replicas", "Replica placement"]],
+   desc: "Every range is copied to several nodes and regions, for availability and for reads close to the player."},
+  {id: "3.3", name: "3.3 Distributed query processing",
+   exps: [["dupe", "Dupe attack (item and coin duplication)"], ["seed", "Golden Seed Drop (contention)"], ["reads", "Strong vs follower reads"], ["plans", "Query plans (EXPLAIN ANALYZE)"]],
+   desc: "How a request becomes work across nodes: local vs cross-region transactions, many players on one shared resource, and follower reads."},
+  {id: "3.4", name: "3.4 Fault tolerance & recovery", exps: [["faults", "Failures & distance"]],
+   desc: "Lose nodes or slow the links between regions under load, then check that nothing acknowledged was lost or duplicated."},
+];
+let curMethod = "3.3", curExp = "dupe";
+try { const s = JSON.parse(localStorage.getItem("fg-exp") || "null"); if (s && METHODS.some(m => m.id === s.m && m.exps.some(e => e[0] === s.e))) { curMethod = s.m; curExp = s.e; } } catch {}
+$("#ex-method").innerHTML = METHODS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
+$("#ex-method").onchange = e => { curMethod = e.target.value; curExp = METHODS.find(x => x.id === curMethod).exps[0][0]; showExp(); };
+$("#ex-pick").onchange = e => { curExp = e.target.value; showExp(); };
+function showExp() {
+  const m = METHODS.find(x => x.id === curMethod);
+  $("#ex-method").value = curMethod;
+  $("#ex-pick").innerHTML = m.exps.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join("");
+  $("#ex-pick").value = curExp; $("#ex-pick").disabled = m.exps.length < 2; $("#ex-desc").textContent = m.desc;
+  $$("#tab-experiments [data-exp]").forEach(el => el.classList.toggle("hide", el.dataset.exp !== curExp));
+  try { localStorage.setItem("fg-exp", JSON.stringify({m: curMethod, e: curExp})); } catch {}
+  ({placement: () => { loadTables("#x-tbl"); loadParts("#x-parts"); },
+    seed: loadJobs, dupe: loadDupeRuns,
+    faults: () => { loadFaults(); if (overview) renderFaultView(overview); if (overview?.last_audit) showAudit(overview.last_audit.result, "#x-audit"); }})[curExp]?.();
+  redrawAll();
+}
+$("#x-tbl-refresh").onclick = e => guard(e.target, async () => { await Promise.all([loadTables("#x-tbl"), loadParts("#x-parts")]); });
+$("#x-pl-refresh").onclick = e => guard(e.target, () => loadPlacement(true, "x-pl"));
+$$("[data-xexplain]").forEach(b => b.onclick = () => guard(b, async () => {
+  $("#x-plan").textContent = "Running EXPLAIN ANALYZE…";
+  const r = await api("/api/explain?kind=" + b.dataset.xexplain);
+  $("#x-plan").className = ""; $("#x-plan").textContent = r.sql + "\n\n" + r.plan.join("\n");
+}));
+$("#x-audit-go").onclick = e => guard(e.target, async () => { showAudit(await api("/api/admin/audit", {}), "#x-audit"); pollLog(); });
+function renderFaultView(o) {
+  const S = samples;
+  lineChart("c-ex-reads", REGIONS.flatMap(r => [
+    {name: r + " strong", color: RCOL[r], points: S.map(s => [s.t, s.regions[r]?.strong_ms ?? null])},
+    {name: r + " follower", color: RCOL[r], dash: "4 3", points: S.map(s => [s.t, s.regions[r]?.follower_ms ?? null])}]), {unit: " ms", log: true, yfmt: v => v < 1 ? fmt(v,1) : fmt(v)});
+  legend("#l-ex-reads", REGIONS.flatMap(r => [[r + " strong", css(RCOL[r])], [r + " follower", css(RCOL[r]), true]]));
+  const L = o.load;
+  $("#x-nodes").innerHTML = REGIONS.map(r => { const ns = o.nodes.filter(n => n.region === r), up = ns.filter(n => n.is_live).length;
+      return `<div><span>${rtag(r)}</span><b style="color:${up < ns.length ? "var(--bad)" : "inherit"}">${up} / ${ns.length} nodes live</b></div>`; }).join("") +
+    `<div><span>Simulated players</span><b>${L.running ? `${fmt(L.ok_per_s)} req/s · ${L.success_pct != null ? fmt(L.success_pct, 2) + "% ok" : "–"}` : "idle"}</b></div>`;
+}
+
+/* ---------- experiments: dupe attack */
+const DU_NAMES = {naive: "Naive read-then-write", stale: "Stale local read", serializable: "Serializable + retry", for_update: "SELECT … FOR UPDATE", reference: "Production trade()"};
+const DU_EXPLAIN = {
+  naive: `Each request reads the stock, waits for the race window, then writes back <span class="mono">stock − 1</span> as a fixed number. At READ COMMITTED the second write simply overwrites the first, so both trades succeed and one item is handed out twice. This is the classic dupe bug: the copy is made before the original is marked as used.`,
+  stale: `Each attacker checks the item on its <b>own region's replica</b> (a follower read, a few seconds old), the way a per-region cache or multi-primary database would. Every region sees "1 item left". The transaction then writes absolute values without reading the row itself (blind writes), so even SERIALIZABLE has nothing to conflict on. This is the cross-region dupe, and the reason the critical tier never uses follower reads.`,
+  serializable: `Same read-then-write, but at SERIALIZABLE. Both attackers read 1. When the second tries to commit, CockroachDB sees that what it read has changed and aborts it with <span class="mono">40001</span>. <span class="mono">run_txn</span> retries, the retry reads 0, and the trade is rejected. No lock is taken; the database detects the conflict.`,
+  for_update: `<span class="mono">SELECT … FOR UPDATE</span> locks the row at its leaseholder, in the victim's home region, even when the request comes from another region. The other attackers wait for the lock, then read 0 and are rejected. It runs at READ COMMITTED, so the lock alone prevents the dupe. Look for the long wait in the SQL trace.`,
+  reference: `The real game code (<span class="mono">ops.trade</span>): a single <span class="mono">UPDATE … SET quantity = quantity − 1 WHERE quantity >= 1</span> that the database applies atomically, plus the idempotency key in <span class="mono">requests</span>. It is safe without locks, because the check and the write are one statement.`,
+};
+const radio = name => $(`input[name="${name}"]:checked`).value;
+function duExplain() {
+  const m = radio("du-mode");
+  $("#du-explain").innerHTML = `<b>${DU_NAMES[m]}.</b> ${DU_EXPLAIN[m]}`;
+}
+$$("#du-mode input").forEach(i => i.onchange = duExplain); duExplain();
+function duSub(v) { $$("#du-sub button").forEach(x => x.classList.toggle("on", x.dataset.sub === v)); $$("#tab-experiments [data-pane]").forEach(p => p.classList.toggle("hide", p.dataset.pane !== v)); }
+$$("#du-sub button").forEach(b => b.onclick = () => duSub(b.dataset.sub));
+
+let duTimer = null, duFinished = null, duTraceLen = -1;
+const duButtons = on => { $("#du-run").disabled = !on; };
+async function startDupe(mode) {
+  const body = {scenario: radio("du-scenario"), mode, attackers: +$("#du-n").value,
+                window_ms: +$("#du-window").value, rounds: +$("#du-rounds").value};
+  const j = await api("/api/exp/dupe", body);
+  $("#du-live").classList.remove("hide"); duButtons(false); duTraceLen = -1;
+  $("#du-trace").innerHTML = `<div class="empty">Waiting for the attack to start…</div>`; duSub("trace");
+  clearInterval(duTimer); duTimer = setInterval(() => watchDupe(j.id), 400);
+}
+$("#du-run").onclick = () => guard(null, () => startDupe(radio("du-mode")));
+
+async function watchDupe(id) {
+  const j = await api("/api/exp/jobs/" + id).catch(() => null);
+  if (!j || duFinished === id) return;
+  const P = j.params, done = j.progress?.rounds_done || 0;
+  $("#du-phase").textContent = ({queued: "Queued", preparing: "Setting up the victim and the attackers…",
+    waiting_replicas: "Waiting until the local replicas see the setup (follower reads lag a few seconds)…",
+    attacking: `Attacking: round ${j.round} of ${P.rounds}`, checking: "Counting duplicates and running the audit…",
+    done: "Done", failed: "Failed"})[j.phase] || j.phase;
+  $("#du-count").textContent = `${DU_NAMES[P.mode]} · ${done} / ${P.rounds} rounds · ${j.progress?.duplicates ?? 0} duplicates`;
+  $("#du-bar").style.width = (100 * done / P.rounds) + "%";
+  if (j.trace && j.trace.length !== duTraceLen) { duTraceLen = j.trace.length; if (duTraceLen) renderTrace(j); }
+  if (j.phase !== "done" && j.phase !== "failed") return;
+  duFinished = id; clearInterval(duTimer);
+  if (j.phase === "failed") { $("#du-result").innerHTML = `<div class="result bad">${esc(j.error)}</div>`; duSub("result"); }
+  else { renderDupeResult(j); renderDupeState(j); }
+  loadDupeRuns(); pollLog();
+  if (j.phase === "done") duSub("result");
+  duButtons(true);
+}
+
+const shortId = s => String(s ?? "").replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "$1…");
+const roleOf = (j, a) => j.params.scenario === "item" ? "buyer" : "seller";
+function evBody(e) {
+  if (e.kind === "begin") return `<span class="k begin">BEGIN</span>`;
+  if (e.kind === "pause") return `<span class="k pause">pause</span><span class="muted">${esc(e.status)}</span>`;
+  if (e.kind === "commit") return `<span class="k commit">COMMIT</span><span class="muted">transaction took ${ms(e.ms)}</span>`;
+  if (e.kind === "rollback") return `<span class="k rollback">ROLLBACK</span>${e.sqlstate ? `<span class="tag bad">${esc(e.sqlstate)}</span>` : ""}<div class="out bad">${esc(shortId(e.error))}</div>`;
+  const sql = e.sql || "", word = (sql.trim().split(/\s+/)[0] || "").toUpperCase();
+  const follower = /AS OF SYSTEM TIME/i.test(sql), locking = /FOR UPDATE/i.test(sql);
+  let i = 0; const text = sql.replace(/%s/g, () => "$" + (++i));
+  const params = e.params && e.params.length ? `<div class="p">${e.params.map((p, k) => `$${k + 1}=${esc(shortId(typeof p === "object" ? JSON.stringify(p) : p))}`).join("  ")}</div>` : "";
+  let out;
+  if (e.error) out = `<div class="out bad">✗ ${e.sqlstate ? esc(e.sqlstate) + " · " : ""}${esc(shortId(e.error))}</div>`;
+  else if (e.rows) out = `<div class="out">→ ${e.rows.length ? e.rows.map(r => esc(shortId(Object.entries(r).map(([k, v]) => `${k} = ${v !== null && typeof v === "object" ? JSON.stringify(v) : v}`).join(", ")))).join(" | ") : "no rows"}</div>`;
+  else out = `<div class="out">→ ${esc(e.status || "ok")}</div>`;
+  const waited = e.ms >= 30 ? ` <span class="tag warn">took ${ms(e.ms)}</span>` : "";
+  return `<span class="k sql">${esc(follower ? "follower read" : word)}</span>${locking ? `<span class="tag warn">lock</span>` : ""}${waited}<code>${esc(text)}</code>${params}${out}`;
+}
+function renderTrace(j) {
+  const A = j.attackers || [], idx = Object.fromEntries(A.map((a, i) => [a.actor, i]));
+  const head = `<tr><th class="t">t (ms)</th>${A.map(a => `<th style="--rc:${RCOL[a.region]}">${esc(a.actor)} ${rtag(a.region)}<div class="faint" style="font-weight:500">${roleOf(j, a)} ${esc(shortId(a.player))}${a.gateway_node ? ` · gateway n${a.gateway_node}` : ""}</div></th>`).join("")}</tr>`;
+  const rows = [...j.trace].sort((x, y) => x.t_ms - y.t_ms).map(e => {
+    const k = idx[e.actor], a = A[k] || {};
+    return `<tr><td class="t">${fmt(e.t_ms, 1)}</td>${A.map((_, c) => c === k ? `<td><div class="ev" style="--rc:${RCOL[a.region]}">${evBody(e)}</div></td>` : "<td></td>").join("")}</tr>`;
+  }).join("");
+  $("#du-trace").innerHTML = `<div class="explain" style="margin-bottom:8px">Round 1 of <b>${DU_NAMES[j.params.mode]}</b>. Time 0 is the moment all attackers were released together. Each column is one attacker's connection to its own region's gateway; values like <span class="mono">$1</span> are query parameters, shown under each statement.</div><div class="lanes"><table>${head}${rows}</table></div>`;
+}
+function renderDupeResult(j) {
+  const r = j.result, bad = r.duplicates > 0, item = r.scenario === "item", s = r.duplicates === 1 ? "" : "s";
+  const verdict = !bad ? `No duplicates: exactly one trade went through${r.rounds > 1 ? " in every round" : ""}.`
+    : item ? `${r.duplicates} duplicate item${s} created${r.rounds === 1 ? `: 1 item was sold ${r.duplicates + 1} times` : ` in ${r.rounds_with_duplicates} of ${r.rounds} rounds`}.`
+           : `${fmt(r.coins_created)} coins created out of nothing${r.rounds === 1 ? `: the buyer paid for ${r.duplicates + 1} purchases with coins for 1` : ` in ${r.rounds_with_duplicates} of ${r.rounds} rounds`}.`;
+  const a = r.audit || {}, outs = j.first_round?.outcomes || [], A = Object.fromEntries((j.attackers || []).map(x => [x.actor, x]));
+  const label = {committed: ["ok", "trade committed"], replayed: ["", "returned stored result"], rejected: ["", "rejected"], gave_up: ["bad", "gave up"], error: ["bad", "error"]};
+  $("#du-result").innerHTML = `<div class="result ${bad ? "bad" : "ok"}">
+      <div class="verdict" style="color:${bad ? "var(--bad)" : "var(--ok)"}">${esc(verdict)}</div>
+      <div class="row" style="gap:6px;margin-bottom:8px"><span class="tag">${esc(DU_NAMES[r.mode])}</span><span class="tag">${item ? "item" : "coins"}</span>
+        <span class="tag">${r.attackers} attackers · ${r.window_ms} ms window · ${r.rounds} round${r.rounds === 1 ? "" : "s"}</span>
+        <span class="tag ${r.audit_passed ? "ok" : "bad"}">audit ${r.audit_passed ? "passed" : "failed"}</span></div>
+      <div class="stats"><div><span>Trades committed</span><b>${r.committed}</b></div><div><span>Allowed (1 per round)</span><b>${r.rounds}</b></div>
+        <div><span>Duplicates</span><b style="color:${bad ? "var(--bad)" : "inherit"}">${r.duplicates}</b></div><div><span>Rejected</span><b>${r.rejected}</b></div>
+        <div><span>Retries (40001)</span><b>${r.retries}</b></div><div><span>p50 of committed</span><b>${ms(r.p50_ms)}</b></div>
+        <div><span>Audit: coins</span><b>${a.coins_conserved ? "conserved" : `${a.coins_difference > 0 ? "+" : ""}${fmt(a.coins_difference)}`}</b></div>
+        <div><span>Audit: items</span><b>${a.items_conserved ? "conserved" : esc(Object.entries(a.item_differences || {}).map(([k, v]) => `type ${k}: ${v > 0 ? "+" : ""}${v}`).join(", "))}</b></div></div>
+      ${item && r.mode === "stale" && a.coins_difference ? `<div style="margin-top:6px">Coins were created as well: each buyer's wallet was also written from a value several seconds old, so payments made in earlier rounds were overwritten. Stale reads duplicate whatever they touch.</div>` : ""}
+      ${r.cleaned_up ? `<div class="faint" style="margin-top:6px">The audit caught the duplicate. A new audit baseline was stored afterwards so the next run starts clean.</div>` : ""}</div>
+    <div class="muted" style="font-size:12px;margin:12px 0 4px">Round 1, per attacker</div>
+    <div class="tablewrap"><table><tr><th>Attacker</th><th>Region</th><th>Outcome</th><th class="num">Retries</th><th class="num">Time</th></tr>
+      ${outs.map(o => { const [cls, txt] = label[o.outcome] || ["", o.outcome]; return `<tr><td>${esc(o.actor)}</td><td>${rtag(A[o.actor]?.region)}</td><td><span class="tag ${cls}">${txt}</span>${o.detail ? ` <span class="faint">${esc(o.detail)}</span>` : ""}</td><td class="num">${o.retries}</td><td class="num">${ms(o.ms)}</td></tr>`; }).join("")}</table></div>
+    <div class="explain" style="margin-top:12px">${DU_EXPLAIN[r.mode]}</div>`;
+}
+function renderDupeState(j) {
+  const b = j.snapshot_before || {}, a = j.snapshot_after || {}, A = j.attackers || [], item = j.params.scenario === "item";
+  const victim = Object.keys(b).find(pid => !A.some(x => x.player === pid));
+  const who = [[victim, `victim (${item ? "seller" : "buyer"})`]].concat(A.map(x => [x.player, `${x.actor} (${item ? "buyer" : "seller"})`]));
+  // per-player changes are normal (a trade moves things); only a changed total is a duplicate
+  const cell = (x, y, total) => { const d = (y ?? 0) - (x ?? 0); return `${fmt(x)} → <b>${fmt(y)}</b>${d ? ` <span class="${total ? "delta-up" : "delta-down"}">(${d > 0 ? "+" : ""}${fmt(d)})</span>` : ""}`; };
+  const sum = (s, k) => Object.values(s).reduce((t, r) => t + (r[k] || 0), 0);
+  const qb = sum(b, "qty"), qa = sum(a, "qty"), cb = sum(b, "coins"), ca = sum(a, "coins");
+  const it = j.setup ? `${esc(j.setup.item)} (type ${j.setup.item_type_id}), price ${j.setup.price} coins` : "";
+  $("#du-state").innerHTML = `<div class="explain" style="margin-bottom:8px">Strong reads of the players in round 1, just before and just after the attack. Test item: ${it}. A trade only moves items and coins between players, so the totals must not change.</div>
+    <div class="tablewrap"><table><tr><th>Player</th><th>Region</th><th class="num">Test item</th><th class="num">Coins</th></tr>
+      ${who.filter(([pid]) => pid).map(([pid, role]) => `<tr><td>${esc(role)}<div class="faint mono">${esc(shortId(pid))}</div></td><td>${rtag(b[pid]?.region)}</td><td class="num">${cell(b[pid]?.qty, a[pid]?.qty)}</td><td class="num">${cell(b[pid]?.coins, a[pid]?.coins)}</td></tr>`).join("")}
+      <tr><td><b>Total</b></td><td></td><td class="num">${cell(qb, qa, true)}</td><td class="num">${cell(cb, ca, true)}</td></tr></table></div>
+    <div class="row" style="gap:6px;margin-top:8px">${qa !== qb ? `<span class="tag bad">${qa - qb > 0 ? "+" : ""}${qa - qb} item${Math.abs(qa - qb) === 1 ? "" : "s"} appeared</span>` : `<span class="tag ok">items conserved</span>`}
+      ${ca !== cb ? `<span class="tag bad">${ca - cb > 0 ? "+" : ""}${fmt(ca - cb)} coins appeared</span>` : `<span class="tag ok">coins conserved</span>`}</div>
+    <div class="muted" style="font-size:12px;margin:14px 0 4px">Invariant audit after all rounds${j.result?.cleaned_up ? " (before the baseline was reset)" : ""}</div><div id="du-audit"></div>`;
+  if (j.result?.audit) showAudit(j.result.audit, "#du-audit");
+}
+async function loadDupeRuns() {
+  const js = (await api("/api/exp/jobs?kind=dupe").catch(() => [])).filter(j => j.result);
+  $("#du-runs").innerHTML = js.length ? `<tr><th>Strategy</th><th>What</th><th class="num">Attackers</th><th class="num">Window</th><th class="num">Rounds</th><th class="num">Duplicates</th><th class="num">Retries</th><th>Audit</th></tr>` +
+    js.map(j => { const r = j.result; return `<tr><td>${esc(DU_NAMES[r.mode])}</td><td>${r.scenario}</td><td class="num">${r.attackers}</td><td class="num">${r.window_ms} ms</td><td class="num">${r.rounds}</td>
+      <td class="num"><span class="tag ${r.duplicates ? "bad" : "ok"}">${r.duplicates}</span></td><td class="num">${r.retries}</td><td>${r.audit_passed ? '<span class="tag ok">passed</span>' : '<span class="tag bad">failed</span>'}</td></tr>`; }).join("")
+    : `<tr><td class="empty">No attacks yet. Run Naive, then Production trade(), to compare.</td></tr>`;
 }
 
 /* ---------- SQL */
@@ -805,12 +1143,12 @@ async function loadAdmin() {
   $$("#ad-hb button").forEach(b => b.classList.toggle("on", (b.dataset.v === "on") === s.heartbeat_writer));
   if (overview?.last_audit) showAudit(overview.last_audit.result);
 }
-function showAudit(a) {
+function showAudit(a, sel = "#ad-audit") {
   const rows = [["Coins conserved", a.coins_conserved, a.coins_difference ? `difference ${fmt(a.coins_difference)}` : ""], ["Items conserved", a.items_conserved, Object.keys(a.item_differences || {}).length ? JSON.stringify(a.item_differences) : ""],
     ["No negative inventory", !a.negative_inventory_rows, a.negative_inventory_rows || ""], ["No negative wallets", !a.negative_wallets, a.negative_wallets || ""],
     ["No negative field stock", !a.negative_field_stock, a.negative_field_stock || ""], ["No field oversold", !a.fields_with_sales_mismatch, a.fields_with_sales_mismatch ? a.fields_with_sales_mismatch + " fields" : ""],
     ["No duplicate trades", !a.duplicate_trades_per_request, a.duplicate_trades_per_request || ""], ["No orphan wallets", !a.wallets_without_player, a.wallets_without_player || ""]];
-  $("#ad-audit").innerHTML = `<div class="result ${a.passed ? "ok" : "bad"}"><b>${a.passed ? "All checks passed" : "Audit failed"}</b><table style="margin-top:6px">${rows.map(([k,ok,d]) => `<tr><td>${k}</td><td><span class="tag ${ok ? "ok" : "bad"}">${ok ? "ok" : "fail"}</span></td><td class="faint mono">${esc(d)}</td></tr>`).join("")}</table></div>`;
+  $(sel).innerHTML = `<div class="result ${a.passed ? "ok" : "bad"}"><b>${a.passed ? "All checks passed" : "Audit failed"}</b><table style="margin-top:6px">${rows.map(([k,ok,d]) => `<tr><td>${k}</td><td><span class="tag ${ok ? "ok" : "bad"}">${ok ? "ok" : "fail"}</span></td><td class="faint mono">${esc(d)}</td></tr>`).join("")}</table></div>`;
 }
 $$("[data-admin]").forEach(b => b.onclick = () => guard(b, async () => {
   if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;

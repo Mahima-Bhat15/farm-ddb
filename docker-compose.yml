@@ -3,6 +3,7 @@
 # Start:   docker compose up -d --build   (then: docker compose run --rm init)
 # Console: http://localhost:8080 (roach1), :8081 (roach4), :8082 (roach7)
 # HAProxy: 26001 us-west, 26002 us-east, 26003 eu-west, stats on :8404
+# Dashboard: http://localhost:8090
 
 name: farmgrid
 
@@ -92,6 +93,21 @@ services:
       - FARM_DSN_EU_WEST=postgresql://root@haproxy:26003/farm?sslmode=disable
       - FARM_DSN_ADMIN=postgresql://root@roach1:26257/defaultdb?sslmode=disable
       - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-farmgrid}
+    depends_on: [haproxy]
+
+  # FarmGrid Control Center: web dashboard at http://localhost:8090.
+  dashboard:
+    build: { context: ., dockerfile: Dockerfile.tools }
+    working_dir: /app
+    command: uvicorn dashboard.server:app --host 0.0.0.0 --port 8090
+    volumes:
+      - .:/app
+      - /var/run/docker.sock:/var/run/docker.sock   # lets Experiments > 3.4 kill/start nodes and add delay
+    environment:
+      - FARM_DSN_US_WEST=postgresql://root@haproxy:26001/farm?sslmode=disable
+      - FARM_DSN_US_EAST=postgresql://root@haproxy:26002/farm?sslmode=disable
+      - FARM_DSN_EU_WEST=postgresql://root@haproxy:26003/farm?sslmode=disable
+    ports: ["8090:8090"]
     depends_on: [haproxy]
 
   # Game API, one stateless instance per region.
