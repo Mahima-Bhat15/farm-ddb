@@ -6,6 +6,7 @@
 Conserved quantities (no transaction may create or destroy them):
   coins:  sum(wallets.coins) + sum(field_purchases.price) == baseline
   items:  for each item type, inventory + seeds left in fields
+          + crops left in the harvest festival field
           - items created by live harvests == baseline
 Never-violated rules:
   no negative inventory / coins / field stock
@@ -34,7 +35,18 @@ def snapshot(conn) -> dict:
         items[r["item_type_id"]] = items.get(r["item_type_id"], 0) + r["q"]
     for r in conn.execute("SELECT item_type_id, sum(quantity)::INT8 AS q FROM harvest_log WHERE kind = 'live' GROUP BY 1").fetchall():
         items[r["item_type_id"]] = items.get(r["item_type_id"], 0) - r["q"]
+    for r in _festival_crop(conn):   # crops still standing in the harvest festival field
+        items[r["item_type_id"]] = items.get(r["item_type_id"], 0) + r["q"]
     return {"total_coins": coins + spent, "items": items}
+
+
+def _festival_crop(conn) -> list:
+    """Rows of festival_plots (sql/02_festival.sql), or none if that table was never created."""
+    exists = _q1(conn, "SELECT count(*) AS n FROM information_schema.tables "
+                       "WHERE table_schema = 'public' AND table_name = 'festival_plots'")["n"]
+    if not exists:
+        return []
+    return conn.execute("SELECT item_type_id, sum(crop_remaining)::INT8 AS q FROM festival_plots GROUP BY 1").fetchall()
 
 
 def rebaseline(conn) -> dict:

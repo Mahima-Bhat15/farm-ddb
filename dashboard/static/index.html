@@ -331,6 +331,31 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);
         <div class="row" style="margin-top:12px"><button class="btn primary" id="x-tbl-refresh">Refresh</button></div>
       </div>
 
+      <!-- 3.1 harvest festival (hot partition) -->
+      <div class="card" data-exp="festival">
+        <h3>Harvest festival</h3><p class="sub">Many players harvest the <b>same famous field</b> at once. Partitioning spreads different keys over nodes, but this field is one row: one range, one leaseholder. Every harvest queues there, however many nodes the cluster has.</p>
+        <div class="field">How the field is harvested
+          <div class="opt" id="fe-mode">
+            <label><input type="radio" name="fe-mode" value="single" checked><span><b>One field (one row)</b> <span class="tag warn">hot key</span><small>Each harvest is one safe conditional decrement on the same row, so they wait for each other.</small></span></label>
+            <label><input type="radio" name="fe-mode" value="sharded"><span><b>Split into sub-plots</b><small>Key splitting: N rows, each in its own range, spread over the regions. Players harvest a sub-plot near home.</small></span></label>
+            <label><input type="radio" name="fe-mode" value="batched"><span><b>Batch the harvests</b><small>Request coalescing: each region collects harvests for a few ms and writes them as one transaction.</small></span></label>
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label class="field">Players<input type="number" id="fe-workers" value="32" min="4" max="64"></label>
+          <label class="field">Crops<input type="number" id="fe-stock" value="300" min="100" max="5000"></label>
+          <label class="field" id="fe-shards-f">Sub-plots<input type="number" id="fe-shards" value="12" min="2" max="16"></label>
+          <label class="field" id="fe-window-f">Batch window (ms)<input type="number" id="fe-window" value="10" min="2" max="100"></label>
+          <button class="btn primary" id="fe-run" style="align-self:end">Run festival</button>
+        </div>
+        <div class="faint" style="font-size:12px;margin-top:6px">Players harvest until the field is empty. Each player is a separate connection to its own region's gateway.</div>
+        <div id="fe-live" style="margin-top:12px" class="hide">
+          <div class="row" style="justify-content:space-between;font-size:12.5px;margin-bottom:5px"><span id="fe-phase"></span><span id="fe-count" class="muted"></span></div>
+          <div class="progress"><i id="fe-bar" style="width:0"></i></div>
+        </div>
+        <div class="explain" id="fe-explain" style="margin-top:12px"></div>
+      </div>
+
       <!-- 3.2 replication -->
       <div class="card" data-exp="replicas">
         <h3>Replica placement</h3><p class="sub">Every range keeps 3 voting replicas in its home region and 1 read-only (non-voting) replica in each other region, so 5 copies in total.</p>
@@ -423,6 +448,19 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);
       <div class="card" data-exp="placement">
         <h3>Partitions of players</h3><p class="sub">One partition per region (REGIONAL BY ROW).</p>
         <div class="tablewrap"><table id="x-parts"></table></div>
+      </div>
+
+      <div class="card" data-exp="festival">
+        <h3>Result</h3>
+        <div id="fe-result"><div class="empty">Run the festival with One field first, then with sub-plots or batching, to compare.</div></div>
+      </div>
+      <div class="card" data-exp="festival">
+        <h3>Harvests per second</h3><p class="sub">The latest run of each mode, from the first harvest until the field was empty.</p>
+        <svg class="chart" id="c-fe" style="height:220px"></svg><div class="legend" id="l-fe"></div>
+      </div>
+      <div class="card" data-exp="festival">
+        <h3>Runs so far</h3><p class="sub">Every festival run in this session.</p>
+        <div class="tablewrap" style="max-height:260px"><table id="fe-runs"></table></div>
       </div>
 
       <div class="card" data-exp="replicas">
@@ -912,7 +950,7 @@ async function loadFaults() {
 
 /* ---------- experiments: methodology picker */
 const METHODS = [
-  {id: "3.1", name: "3.1 Data partitioning / sharding", exps: [["placement", "Where the data lives"]],
+  {id: "3.1", name: "3.1 Data partitioning / sharding", exps: [["placement", "Where the data lives"], ["festival", "Harvest festival (hot partition)"]],
    desc: "Player-based partitioning: each player's rows live in their home region, so each region's players are served by that region's nodes."},
   {id: "3.2", name: "3.2 Data replication", exps: [["replicas", "Replica placement"]],
    desc: "Every range is copied to several nodes and regions, for availability and for reads close to the player."},
@@ -935,7 +973,7 @@ function showExp() {
   $$("#tab-experiments [data-exp]").forEach(el => el.classList.toggle("hide", el.dataset.exp !== curExp));
   try { localStorage.setItem("fg-exp", JSON.stringify({m: curMethod, e: curExp})); } catch {}
   ({placement: () => { loadTables("#x-tbl"); loadParts("#x-parts"); },
-    seed: loadJobs, dupe: loadDupeRuns,
+    seed: loadJobs, dupe: loadDupeRuns, festival: loadFestivalRuns,
     faults: () => { loadFaults(); if (overview) renderFaultView(overview); if (overview?.last_audit) showAudit(overview.last_audit.result, "#x-audit"); }})[curExp]?.();
   redrawAll();
 }
@@ -957,6 +995,82 @@ function renderFaultView(o) {
   $("#x-nodes").innerHTML = REGIONS.map(r => { const ns = o.nodes.filter(n => n.region === r), up = ns.filter(n => n.is_live).length;
       return `<div><span>${rtag(r)}</span><b style="color:${up < ns.length ? "var(--bad)" : "inherit"}">${up} / ${ns.length} nodes live</b></div>`; }).join("") +
     `<div><span>Simulated players</span><b>${L.running ? `${fmt(L.ok_per_s)} req/s · ${L.success_pct != null ? fmt(L.success_pct, 2) + "% ok" : "–"}` : "idle"}</b></div>`;
+}
+
+/* ---------- experiments: harvest festival (hot partition) */
+const FE_NAMES = {single: "One field", sharded: "Sub-plots", batched: "Batched"};
+const FE_COL = {single: "var(--bad)", sharded: "var(--strong)", batched: "var(--follower)"};
+const FE_EXPLAIN = {
+  single: `The whole field is <b>one row</b>, so it lives in one range with one leaseholder. Each harvest runs <span class="mono">UPDATE … SET crop_remaining = crop_remaining − 1 WHERE crop_remaining > 0</span>, which is correct, but each one holds the row's lock until its transaction commits, so harvests go one at a time. Adding players, or nodes, doesn't raise the rate: that is a hot partition.`,
+  sharded: `<b>Key splitting.</b> The field becomes N sub-plots: N rows, each split into its own range and spread round-robin over the three regions, so their leaseholders sit on different nodes. A player harvests a random sub-plot in their home region and moves on to another when it is empty. Writers rarely meet on the same row. The cost: the field's total is now a sum over N rows.`,
+  batched: `<b>Request coalescing.</b> The field stays one row, but each region's gateway collects the harvests that arrive within the batch window and applies them as <b>one</b> transaction: one decrement by k and one multi-row inventory upsert. The hot row is locked once per batch instead of once per player. The cost: each player waits up to one window longer.`,
+};
+const feRadio = () => $(`input[name="fe-mode"]:checked`).value;
+function feControls() {
+  const m = feRadio();
+  $("#fe-shards-f").classList.toggle("hide", m !== "sharded"); $("#fe-window-f").classList.toggle("hide", m !== "batched");
+  $("#fe-explain").innerHTML = FE_EXPLAIN[m];
+}
+$$("#fe-mode input").forEach(i => i.onchange = feControls); feControls();
+const feLabel = r => r.mode === "sharded" ? `${FE_NAMES.sharded} (${r.shards})` : r.mode === "batched" ? `${FE_NAMES.batched} (${r.window_ms} ms)` : FE_NAMES.single;
+let feTimer = null, feFinished = null;
+$("#fe-run").onclick = () => guard(null, async () => {
+  const body = {mode: feRadio(), workers: +$("#fe-workers").value, stock: +$("#fe-stock").value, shards: +$("#fe-shards").value, window_ms: +$("#fe-window").value};
+  const j = await api("/api/exp/festival", body);
+  $("#fe-live").classList.remove("hide"); $("#fe-run").disabled = true;
+  clearInterval(feTimer); feTimer = setInterval(() => watchFestival(j.id), 400);
+});
+async function watchFestival(id) {
+  const j = await api("/api/exp/jobs/" + id).catch(() => null);
+  if (!j || feFinished === id) return;
+  const P = j.params;
+  $("#fe-phase").textContent = ({queued: "Queued", preparing: "Planting the field and choosing players…", settling: "Letting the new ranges settle…",
+    harvesting: "Players are harvesting…", checking: "Checking the counts and running the audit…", done: "Done", failed: "Failed"})[j.phase] || j.phase;
+  $("#fe-count").textContent = `${fmt(j.harvested)} / ${fmt(P.stock)} crops harvested`;
+  $("#fe-bar").style.width = Math.min(100, 100 * j.harvested / P.stock) + "%";
+  if (j.phase !== "done" && j.phase !== "failed") return;
+  feFinished = id; clearInterval(feTimer); $("#fe-run").disabled = false;
+  if (j.phase === "failed") { $("#fe-result").innerHTML = `<div class="result bad">${esc(j.error)}</div>`; return; }
+  renderFestival(j); loadFestivalRuns(); pollLog();
+}
+function renderFestival(j, all) {
+  const r = j.result;
+  const base = (all || []).filter(x => x.result.mode === "single" && x.id !== j.id).at(0)?.result;
+  const speed = r.mode !== "single" && base?.throughput_per_s ? r.throughput_per_s / base.throughput_per_s : null;
+  const timeouts = (j.errors || []).filter(e => e === "QueryCanceled").length;
+  const verdict = `${fmt(r.throughput_per_s, 1)} harvests per second` + (speed ? `: ${fmt(speed, 1)}× the single field` : r.mode === "single" ? " on one row" : "");
+  const shardRows = r.per_shard.map(s => `<tr><td>${r.shards > 1 ? "sub-plot " + s.shard : "the field"}</td><td>${rtag(s.region)}</td>
+      <td class="num">${fmt(s.harvested)} / ${fmt(s.initial)}</td><td>${s.lease_node ? `n${s.lease_node} ${s.lease_region ? rtag(s.lease_region) : ""}` : '<span class="faint">–</span>'}</td></tr>`).join("");
+  $("#fe-result").innerHTML = `<div class="result ${r.correct && r.audit_passed ? "ok" : "bad"}">
+      <div class="verdict">${esc(verdict)}</div>
+      <div class="row" style="gap:6px;margin-bottom:8px"><span class="tag">${esc(feLabel(r))}</span><span class="tag">${r.workers} players · ${fmt(r.stock)} crops</span>
+        <span class="tag ${r.correct ? "ok" : "bad"}">${r.correct ? "every harvest counted once" : "count mismatch"}</span>
+        <span class="tag ${r.audit_passed ? "ok" : "bad"}">audit ${r.audit_passed ? "passed" : "failed"}</span>
+        ${timeouts ? `<span class="tag warn">${timeouts} timed out waiting</span>` : ""}</div>
+      <div class="stats"><div><span>Harvests per second</span><b>${fmt(r.throughput_per_s, 1)}</b></div><div><span>Took</span><b>${fmt(r.seconds, 1)} s</b></div>
+        <div><span>p50 / p99 per harvest</span><b>${ms(r.p50_ms)} / ${ms(r.p99_ms)}</b></div><div><span>Retries per harvest (40001)</span><b>${fmt(r.retries_per_harvest, 3)}</b></div>
+        <div><span>Leaseholder nodes doing the writes</span><b>${r.lease_nodes.length ? r.lease_nodes.map(n => "n" + n).join(", ") : "–"}</b></div>
+        <div><span>${r.mode === "batched" ? "Transactions (avg batch)" : "Timed out (> 20 s)"}</span><b>${r.mode === "batched" ? `${fmt(r.batches)} (${fmt(r.avg_batch, 1)} per batch)` : fmt(timeouts)}</b></div></div>
+      ${timeouts ? `<div style="margin-top:6px">${timeouts} harvest requests waited more than 20 s for the hot row and were cancelled by the statement timeout. That queueing is the bottleneck.</div>` : ""}</div>
+    <div class="muted" style="font-size:12px;margin:12px 0 4px">${r.shards > 1 ? "Sub-plots: where each one lives and which node served its writes" : "Where the field lives and which node served every write"}</div>
+    <div class="tablewrap"><table><tr><th>Plot</th><th>Home region</th><th class="num">Harvested</th><th>Leaseholder</th></tr>${shardRows}</table></div>
+    <div class="explain" style="margin-top:12px">${FE_EXPLAIN[r.mode]}</div>`;
+}
+async function loadFestivalRuns() {
+  const js = (await api("/api/exp/jobs?kind=festival").catch(() => [])).filter(j => j.result);
+  const latest = {}; for (const j of js) if (!latest[j.result.mode]) latest[j.result.mode] = j;
+  const modes = ["single", "sharded", "batched"].filter(m => latest[m]);
+  lineChart("c-fe", modes.map(m => ({name: feLabel(latest[m].result), color: FE_COL[m], points: latest[m].result.timeline})),
+    {unit: " /s", xfmt: v => fmt(v, 1) + " s", x0: 0, empty: "no runs yet"});
+  legend("#l-fe", modes.map(m => [feLabel(latest[m].result), css(FE_COL[m])]));
+  if (js.length && !$("#fe-result .verdict")) renderFestival(js[0], js);
+  else if (js.length && feFinished === js[0].id) renderFestival(js[0], js);
+  $("#fe-runs").innerHTML = js.length ? `<tr><th>Mode</th><th class="num">Players</th><th class="num">Crops</th><th class="num">Harvests/s</th><th class="num">p50</th><th class="num">p99</th><th class="num">Retries/harvest</th><th class="num">Timed out</th><th>Leaseholders</th><th>Correct</th></tr>` +
+    js.map(j => { const r = j.result, to = (j.errors || []).filter(e => e === "QueryCanceled").length;
+      return `<tr><td><b style="color:${FE_COL[r.mode]}">●</b> ${esc(feLabel(r))}</td><td class="num">${r.workers}</td><td class="num">${fmt(r.stock)}</td><td class="num"><b>${fmt(r.throughput_per_s, 1)}</b></td>
+        <td class="num">${ms(r.p50_ms)}</td><td class="num">${ms(r.p99_ms)}</td><td class="num">${fmt(r.retries_per_harvest, 3)}</td><td class="num">${to ? `<span class="tag warn">${to}</span>` : "0"}</td>
+        <td>${r.lease_nodes.map(n => "n" + n).join(", ")}</td><td>${r.correct && r.audit_passed ? '<span class="tag ok">yes</span>' : '<span class="tag bad">no</span>'}</td></tr>`; }).join("")
+    : `<tr><td class="empty">No runs yet.</td></tr>`;
 }
 
 /* ---------- experiments: dupe attack */

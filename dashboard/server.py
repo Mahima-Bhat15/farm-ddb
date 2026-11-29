@@ -34,9 +34,10 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
 from dashboard.trace import TracedConn
-from farmgrid import audit, dupe, ops
+from farmgrid import audit, dupe, festival, ops
 from farmgrid.config import REGIONS, ROOT, dialect, load_config, region_dsn
 from farmgrid.db import RetryLimit, run_txn
+from farmgrid.load import run_sql_file
 
 HERE = Path(__file__).resolve().parent
 CRDB = dialect() == "crdb"
@@ -216,7 +217,7 @@ def cluster_counters():
 
 TABLE_REGION_COL = {"players": "home_region"}
 RBR_TABLES = ["players", "farm_plots", "wallets", "inventory", "items", "shared_fields", "field_purchases",
-              "trades", "requests", "harvest_log", "presence", "durability_probe"]
+              "trades", "requests", "harvest_log", "presence", "durability_probe", "festival_plots"]
 
 
 def table_overview():
@@ -849,6 +850,188 @@ def dupe_job(job: dict, scenario: str, mode: str, n_att: int, window_ms: int, ro
                 pass
 
 
+# --------------------------------------------------------------------------- Harvest festival job (hot partition)
+
+FESTIVAL_FIELD = 1
+FESTIVAL_BUCKET_S = 0.25      # throughput timeline resolution
+
+
+def _festival_rows():
+    return q("SELECT shard, region::TEXT AS region, crop_remaining, initial_crop FROM festival_plots "
+             "WHERE field_id = %s ORDER BY shard", (FESTIVAL_FIELD,))
+
+
+def _festival_leases(rows) -> dict:
+    """Which node holds the lease (serves the writes) for each sub-plot's range."""
+    out = {}
+    if not CRDB:
+        return out
+    for r in rows:
+        x = try_q("SHOW RANGE FROM TABLE festival_plots FOR ROW (%s::crdb_internal_region, %s::INT, %s::INT)",
+                  (r["region"], FESTIVAL_FIELD, r["shard"]), one=True)
+        if x:
+            out[r["shard"]] = {"node": x["lease_holder"], "range_id": x["range_id"],
+                               "region": parse_locality(x.get("lease_holder_locality")).get("region")}
+    return out
+
+
+def festival_job(job: dict, mode: str, workers: int, stock: int, shards: int, window_ms: int):
+    """`workers` players harvest the festival field until it is empty, using one mode."""
+    conns = []
+    coalescers = {}
+    try:
+        job["phase"] = "preparing"
+        with pool(REGIONS[0]).connection() as c:
+            run_sql_file(c, ROOT / "sql" / "02_festival.sql")      # idempotent: CREATE TABLE IF NOT EXISTS
+        crop = q("SELECT item_type_id, name FROM item_catalog WHERE kind = 'crop' ORDER BY item_type_id LIMIT 1",
+                 one=True)
+        n = shards if mode == "sharded" else 1
+        regions = festival.shard_regions(n, REGIONS)
+        per = [stock // n + (1 if i < stock % n else 0) for i in range(n)]
+        q("DELETE FROM festival_plots WHERE field_id = %s", (FESTIVAL_FIELD,))
+        for i in range(n):
+            q("INSERT INTO festival_plots (field_id, shard, region, item_type_id, crop_remaining, initial_crop) "
+              "VALUES (%s, %s, %s, %s, %s, %s)", (FESTIVAL_FIELD, i, regions[i], crop["item_type_id"], per[i], per[i]))
+        if CRDB:
+            # Give every sub-plot its own range (its region's nodes hold it, as REGIONAL BY ROW
+            # requires), then let the new ranges settle so no replica moves during the run.
+            for i in range(n):
+                try_q("ALTER TABLE festival_plots SPLIT AT VALUES (%s::crdb_internal_region, %s::INT, %s::INT)",
+                      (regions[i], FESTIVAL_FIELD, i))
+            job["phase"] = "settling"
+            time.sleep(3)
+        with pool(REGIONS[0]).connection() as c:
+            audit.rebaseline(c)
+        players = {r: [x["pid"] for x in q(
+            "SELECT player_id::TEXT AS pid FROM players WHERE home_region = %s ORDER BY player_id LIMIT 400", (r,))]
+            for r in REGIONS}
+        if not all(players.values()):
+            raise RuntimeError("no players loaded in some region")
+        job["setup"] = {"crop": crop["name"], "item_type_id": crop["item_type_id"], "shards": n,
+                        "leases_before": _festival_leases(_festival_rows())}
+
+        shard_list = list(enumerate(regions))
+        if mode == "batched":
+            for r in REGIONS:
+                c = psycopg.connect(region_dsn(r), autocommit=True, row_factory=dict_row, connect_timeout=5,
+                                    application_name="dashboard-festival")
+                c.execute("SET statement_timeout = '20s'")
+                conns.append(c)
+                coalescers[r] = festival.Coalescer(c, run_txn, FESTIVAL_FIELD, 0, regions[0], crop["item_type_id"],
+                                                   window_ms / 1000)
+                coalescers[r].start()
+        else:
+            for k in range(workers):
+                c = psycopg.connect(region_dsn(REGIONS[k % len(REGIONS)]), autocommit=True, row_factory=dict_row,
+                                    connect_timeout=5, application_name="dashboard-festival")
+                c.execute("SET statement_timeout = '20s'")
+                conns.append(c)
+
+        lat, done_at = [], []
+        stats = collections.Counter()
+        lock = threading.Lock()
+        t0 = [None]
+        barrier = threading.Barrier(workers, action=lambda: t0.__setitem__(0, time.perf_counter()))
+
+        def worker(k):
+            region = REGIONS[k % len(REGIONS)]
+            rnd = random.Random(k)
+            barrier.wait()
+            while True:
+                pid = rnd.choice(players[region])
+                attempts = [0]
+                start = time.perf_counter()
+                try:
+                    if mode == "batched":
+                        coalescers[region].submit(pid, region)
+                    else:
+                        def attempt(cn):
+                            attempts[0] += 1
+                            return festival.harvest_one(cn, FESTIVAL_FIELD, shard_list, pid, region,
+                                                        crop["item_type_id"], rnd)
+                        run_txn(conns[k], attempt)
+                except ops.SoldOut:
+                    return
+                except RetryLimit:
+                    with lock:
+                        stats["gave_up"] += 1
+                    continue
+                except Exception as e:
+                    with lock:
+                        stats["errors"] += 1
+                        job["errors"].append(type(e).__name__)
+                        too_many = stats["errors"] > 50
+                    if too_many:
+                        return
+                    time.sleep(0.05)
+                    continue
+                end = time.perf_counter()
+                with lock:
+                    lat.append((end - start) * 1000)
+                    done_at.append(end - t0[0])
+                    stats["retries"] += max(0, attempts[0] - 1)
+                    job["harvested"] += 1
+
+        job["phase"] = "harvesting"
+        threads = [threading.Thread(target=worker, args=(k,), daemon=True) for k in range(workers)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        for co in coalescers.values():
+            co.stop_ev.set()
+
+        job["phase"] = "checking"
+        rows = _festival_rows()
+        leases = _festival_leases(rows)
+        consumed = sum(r["initial_crop"] - r["crop_remaining"] for r in rows)
+        with pool(REGIONS[0]).connection() as c:
+            aud = jsonable(audit.run_audit(c))
+        state["last_audit"] = {"t": time.time(), "result": aud}
+        seconds = max(done_at) if done_at else 0
+        buckets = collections.Counter(int(t / FESTIVAL_BUCKET_S) for t in done_at)
+        nb = int(seconds / FESTIVAL_BUCKET_S) + 1 if done_at else 0
+        lat.sort()
+
+        def p(v):
+            return round(lat[min(len(lat) - 1, int(len(lat) * v))], 1) if lat else None
+        batches = [b for co in coalescers.values() for b in co.batches]
+        retries = stats["retries"] + sum(co.retries for co in coalescers.values())
+        job["result"] = {
+            "mode": mode, "workers": workers, "stock": stock, "shards": n, "window_ms": window_ms,
+            "crop": crop["name"], "harvested": len(lat), "consumed": consumed, "correct": consumed == len(lat),
+            "seconds": round(seconds, 2), "throughput_per_s": round(len(lat) / seconds, 1) if seconds else None,
+            "p50_ms": p(0.5), "p99_ms": p(0.99), "max_ms": round(lat[-1], 1) if lat else None,
+            "retries": retries, "retries_per_harvest": round(retries / len(lat), 3) if lat else None,
+            "gave_up": stats["gave_up"], "errors": stats["errors"],
+            "batches": len(batches), "avg_batch": round(sum(batches) / len(batches), 1) if batches else None,
+            "lease_nodes": sorted({v["node"] for v in leases.values()}),
+            "per_shard": [{"shard": r["shard"], "region": r["region"], "harvested": r["initial_crop"] - r["crop_remaining"],
+                           "initial": r["initial_crop"], "lease_node": leases.get(r["shard"], {}).get("node"),
+                           "lease_region": leases.get(r["shard"], {}).get("region")} for r in rows],
+            "timeline": [[round(i * FESTIVAL_BUCKET_S, 2), round(buckets.get(i, 0) / FESTIVAL_BUCKET_S, 1)]
+                         for i in range(nb)],
+            "audit": aud, "audit_passed": aud["passed"],
+        }
+        job["phase"] = "done"
+        r = job["result"]
+        log("festival", f"{mode}{f' ({n} sub-plots)' if mode == 'sharded' else ''}, {workers} players, "
+                        f"{stock} crops: {r['throughput_per_s']} harvests/s, p99 {r['p99_ms']} ms, "
+                        f"{retries} retries, audit {'passed' if aud['passed'] else 'FAILED'}", aud["passed"])
+    except Exception as e:
+        job["phase"] = "failed"
+        job["error"] = str(e).splitlines()[0]
+        log("festival", f"failed: {job['error']}", False)
+    finally:
+        for co in coalescers.values():
+            co.stop_ev.set()
+        for c in conns:
+            try:
+                c.close()
+            except Exception:
+                pass
+
+
 # --------------------------------------------------------------------------- local docker controls
 
 class LocalDocker:
@@ -1208,6 +1391,28 @@ def dupe_attack(b: DupeBody):
     log("dupe attack", f"started: {b.mode}, {b.scenario}, {b.attackers} attackers, "
                        f"{b.window_ms} ms window, {b.rounds} rounds")
     return {k: v for k, v in jobs[jid].items() if k != "trace"}
+
+
+class FestivalBody(BaseModel):
+    mode: str = Field("single", pattern="^(single|sharded|batched)$")
+    workers: int = Field(32, ge=4, le=64)
+    stock: int = Field(300, ge=100, le=5000)
+    shards: int = Field(12, ge=2, le=16)
+    window_ms: int = Field(10, ge=2, le=100)
+
+
+@app.post("/api/exp/festival")
+def harvest_festival(b: FestivalBody):
+    experiment_running()
+    jid = uuid.uuid4().hex[:8]
+    jobs[jid] = {"id": jid, "kind": "festival", "phase": "queued", "params": b.model_dump(), "t": time.time(),
+                 "harvested": 0, "errors": []}
+    threading.Thread(target=festival_job, args=(jobs[jid], b.mode, b.workers, b.stock, b.shards, b.window_ms),
+                     daemon=True).start()
+    log("festival", f"started: {b.mode}, {b.workers} players, {b.stock} crops"
+                    f"{f', {b.shards} sub-plots' if b.mode == 'sharded' else ''}"
+                    f"{f', {b.window_ms} ms batches' if b.mode == 'batched' else ''}")
+    return jobs[jid]
 
 
 @app.get("/api/exp/jobs")

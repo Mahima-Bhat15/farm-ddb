@@ -91,6 +91,7 @@ def main() -> None:
         if a.reset:
             admin.execute("DROP DATABASE IF EXISTS farm CASCADE")
         run_sql_file(admin, ROOT / "sql" / "01_schema.sql")   # creates + USEs farm
+        run_sql_file(admin, ROOT / "sql" / "02_festival.sql")
         conn = admin
     else:
         conn = admin
@@ -98,6 +99,7 @@ def main() -> None:
             conn.execute("DROP SCHEMA public CASCADE")
             conn.execute("CREATE SCHEMA public")
         run_sql_file(conn, ROOT / "sql" / "01_schema.sql")
+        run_sql_file(conn, ROOT / "sql" / "02_festival.sql")
     print(f"schema ready in {time.time() - t0:.1f}s")
 
     data = Path(a.data)
